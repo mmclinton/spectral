@@ -52,12 +52,12 @@ pub const RNNOISE_SCALE_FACTOR: f32 = 32768.0;
 /// Couples the capture stream, the feed stream and the virtual mic node, so
 /// that the pipeline runs only while an app has the mic open.
 ///
-/// `node.passive` on both streams lets PipeWire suspend them, and the input
+/// `node.passive` on both streams lets PipeWire stop them, and the input
 /// device, once nothing reads the mic. The group is what wakes them again,
 /// because the audio crosses from capture to feed inside this process, where
 /// PipeWire cannot see it. Each omission fails quietly:
 ///
-/// - Passive streams outside the group: the capture stream stays suspended
+/// - Passive streams outside the group: the capture stream stays stopped
 ///   while an app records, and the app gets silence from a mic that reports
 ///   Active.
 /// - The mic node outside the group: `WirePlumber` follows link groups from

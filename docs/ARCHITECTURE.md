@@ -117,9 +117,9 @@ The threshold maps to a voice-confidence cutoff through `vad_cutoff`: 0 disables
 
 ### Idling
 
-The pipeline runs only while something reads the virtual mic. With no listener, PipeWire suspends both streams, the mic node and the input device, and the daemon uses no CPU for audio; the mic stays in the graph and wakes when an application opens it. "Active" therefore means available, not running. What counts is an open stream, not sound: an application that keeps the mic open while muted keeps the pipeline running.
+The pipeline runs only while something reads the virtual mic. With no listener, PipeWire stops both streams, the mic node and the input device, and the daemon uses no CPU for audio. A few seconds later WirePlumber suspends the device, which closes it. The mic stays in the graph and wakes when an application opens it. "Active" therefore means available, not running. What counts is an open stream, not sound: an application that keeps the mic open while muted keeps the pipeline running.
 
-Two node properties do this, and `LINK_GROUP` in `pipewire.rs` documents how each fails when it is missing. `node.passive` on both streams lets PipeWire suspend them. A `node.link-group` shared by the streams and the mic node tells PipeWire and WirePlumber that the three belong together, which they cannot see for themselves because the audio crosses from capture to feed inside the daemon.
+Two node properties do this, and `LINK_GROUP` in `pipewire.rs` documents how each fails when it is missing. `node.passive` on both streams lets PipeWire stop them. A `node.link-group` shared by the streams and the mic node tells PipeWire and WirePlumber that the three belong together, which they cannot see for themselves because the audio crosses from capture to feed inside the daemon.
 
 A pause must not carry audio over to the next listener. When the capture stream pauses, the main loop marks the held audio stale (`FormatState::mark_stale`); the feed then sends silence until the first capture callback after the wake drops it (`PipelineData::drop_history`). The feed stream is also flushed when it pauses, for the buffers it has already handed to PipeWire.
 
@@ -151,7 +151,7 @@ The rules in `step` are load-bearing, and each exists because the obvious versio
 - No retry is issued while an attempt is in flight. A Bluetooth headset acquires its SCO transport *because* a capture stream asked for it, which routinely takes seconds; retrying on the interval would restart that from zero forever. The deadline is checked ahead of this, so a stream stuck connecting still expires on time.
 - Only a stream observed live closes the window. Counting a successful connect would hand a device that errors immediately afterward an unlimited number of full windows.
 
-A re-attach drops the format lock, so a replugged device is free to negotiate a different channel count, and marks the held audio stale as a pause does ([Idling](#idling)), so `AudioProcessor::reset` clears the stage state and flushes the denoiser's history (`DENOISER_FLUSH_FRAMES`) rather than mixing it into the new stream.
+A re-attach drops the format lock, so a replugged device is free to negotiate a different channel count, and marks the held audio stale as a pause does ([Idling](#idling)), so `AudioProcessor::reset` clears the stages that hold audio and flushes the denoiser's history (`DENOISER_FLUSH_FRAMES`) rather than mixing it into the new stream.
 
 While the window is open, the pipeline's `detached` atomic surfaces as `DaemonState::capture_detached`, which is what the GUI's "Reconnecting" status and `spectral status`'s `(reconnecting)` report. Anything that changes the capture stream's lifecycle has to keep this path intact: it is the difference between a call carrying on and an application losing its microphone mid-sentence.
 
