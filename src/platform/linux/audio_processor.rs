@@ -93,27 +93,28 @@ impl AudioProcessor {
             .process(output, vad_probability, vad_cutoff(threshold));
     }
 
-    /// Drop the per-stage history that would otherwise splice audio from
-    /// before a gap, and a gain decided about it, into the resumed signal.
-    /// The gap is the capture stream pausing, because no app was using the
-    /// mic, or re-attaching after an unplug. Allocation-free: it runs on the
-    /// audio thread.
+    /// Drop the history that would otherwise splice audio from before a gap,
+    /// and a gate decision made about it, into the resumed signal. The gap is
+    /// the capture stream pausing, because no app was using the mic, or
+    /// re-attaching after an unplug. Allocation-free: it runs on the audio
+    /// thread.
+    ///
+    /// The leveler is left alone. It holds no audio, and the same microphone
+    /// is coming back, so the gain it settled on still fits.
     ///
     /// The denoiser is flushed rather than replaced. What it carries is not
     /// diffuse spectral history: `synthesis_mem` is 10 ms of samples from
     /// before the gap that would be summed into the first resumed frame, and
     /// `input_mem` holds another 36 ms that the transform window and the
     /// pitch filter both read, so the old audio would be heard and would
-    /// decide the resumed frames' gains and VAD probability. Silent frames push both through, where
-    /// `DenoiseState::new()` would allocate and nothing on this path may.
-    /// What survives is the recurrent net's own state, which is a bias on
-    /// the next few frames' gains and not audio.
+    /// decide the resumed frames' gains and VAD probability. Silent frames
+    /// push both through, where `DenoiseState::new()` would allocate and
+    /// nothing on this path may. What survives is the recurrent net's own
+    /// state, which is a bias on the next few frames' gains and not audio.
     ///
-    /// Costs roughly 250 µs once per gap, against a 10 ms frame
-    /// budget.
+    /// Costs roughly 100 µs once per gap, against a 10 ms frame budget.
     pub fn reset(&mut self) {
         self.highpass.reset();
-        self.leveler.reset();
         for _ in 0..DENOISER_FLUSH_FRAMES {
             self.denoiser
                 .process_frame(&mut self.flush_sink, &self.flush_silence);
@@ -282,6 +283,30 @@ mod tests {
             settled * 500.0 < before_the_gap,
             "the seam still peaks at {settled} four frames in; it is not decaying"
         );
+    }
+
+    /// Every pause between two recordings goes through a reset, and boosts
+    /// climb at only 3 dB/s, so a gain that started over would leave a quiet
+    /// voice too quiet for the first seconds of each call.
+    #[test]
+    fn auto_level_keeps_its_gain_across_a_reset() {
+        let mut processor = AudioProcessor::new(Arc::new(AppState::new()));
+        let quiet = sine(220.0, 1_000.0, 0);
+        for _ in 0..400 {
+            processor.leveler.process(&mut quiet.clone(), 1.0);
+        }
+        // Without voice the leveler applies its gain and leaves it alone.
+        let level = |processor: &mut AudioProcessor| {
+            let mut frame = quiet.clone();
+            processor.leveler.process(&mut frame, 0.0);
+            frame_rms(&frame)
+        };
+        let before = level(&mut processor);
+        assert!(before > 3.0 * frame_rms(&quiet), "the gain never rose");
+
+        processor.reset();
+
+        assert_eq!(level(&mut processor), before);
     }
 
     #[test]
