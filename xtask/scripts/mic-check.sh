@@ -2,7 +2,8 @@
 # with the command that runs Spectral as its arguments (`spectral`, or
 # `flatpak run <app id>`). Starts PipeWire and WirePlumber with a test tone
 # as the only input device, enables Spectral on it, and passes once the
-# virtual mic is running, is linked at both ends and is the default source.
+# virtual mic is linked at both ends, is the default source, stays idle while
+# nothing records from it, and delivers sound each time something does.
 
 spectral=("$@")
 tone=xtask-tone
@@ -95,43 +96,123 @@ if ! "${spectral[@]}" enable --device "$id" --mic-name "$mic"; then
   fail "\`enable --device $id\` failed"
 fi
 
-mic_is_running() {
-  local info
-  info=$(pw-cli info "$mic" 2>/dev/null) || return 1
-  grep -q 'media.class = "Audio/Source/Virtual"' <<<"$info" &&
-    grep -q 'state: "running"' <<<"$info"
+# node_state <node>: running, idle or suspended, or nothing without the node.
+node_state() {
+  pw-cli info "$1" 2>/dev/null | sed -n 's/.*state: "\([a-z]*\)".*/\1/p' | head -n 1
 }
 
-# active_link <from-node> <to-node>: an active link from a port of one node
+mic_is_a_source() {
+  pw-cli info "$mic" 2>/dev/null |
+    grep 'media.class = "Audio/Source/Virtual"' >/dev/null
+}
+
+# links <from-node> <to-node>: the ids of the links from a port of one node
 # to a port of the other; an empty name matches any node.
-active_link() {
-  local id
-  for id in $(pw-link -lI | awk -v from="$1" -v to="$2" '
+links() {
+  pw-link -lI | awk -v from="$1" -v to="$2" '
       $2 !~ /^\|/ { port = $2; next }
       $2 == "|->" && (from == "" || index(port, from ":") == 1) \
-                  && (to == "" || index($4, to ":") == 1) { print $1 }'); do
-    pw-cli info "$id" | grep -q 'state: "active"' && return 0
+                  && (to == "" || index($4, to ":") == 1) { print $1 }'
+}
+linked() {
+  [ -n "$(links "$1" "$2")" ]
+}
+active_link() {
+  local id
+  for id in $(links "$1" "$2"); do
+    pw-cli info "$id" | grep 'state: "active"' >/dev/null && return 0
   done
   return 1
 }
 
 mic_is_default() {
-  pw-metadata 0 default.audio.source | grep -q "\"name\":\"$mic\""
+  pw-metadata 0 default.audio.source | grep "\"name\":\"$mic\"" >/dev/null
 }
 
-deadline=$((SECONDS + 20))
-while true; do
-  failed=()
-  mic_is_running || failed+=("$mic is not a running Audio/Source/Virtual node")
+# Each judge collects in `failed` what does not hold yet.
+#
+# The tone has to reach "suspended", not just "idle": that is the session
+# manager letting go of the device.
+at_rest() {
+  mic_is_a_source || failed+=("$mic is not an Audio/Source/Virtual node")
+  linked "$tone" "" || failed+=("nothing is linked to $tone")
+  linked "" "$mic" || failed+=("nothing is linked to $mic")
+  mic_is_default || failed+=("$mic is not the default source")
+  local state
+  state=$(node_state "$mic")
+  [[ $state == idle || $state == suspended ]] ||
+    failed+=("$mic is ${state:-missing} with nothing recording from it")
+  state=$(node_state "$tone")
+  [[ $state == suspended ]] ||
+    failed+=("$tone is ${state:-missing}, not released, with nothing recording from $mic")
+}
+in_use() {
+  [[ $(node_state "$mic") == running ]] ||
+    failed+=("$mic is not running while something records from it")
   active_link "$tone" "" || failed+=("nothing reads $tone through an active link")
   active_link "" "$mic" || failed+=("nothing feeds $mic through an active link")
-  mic_is_default || failed+=("$mic is not the default source")
-  if ((${#failed[@]} == 0)); then
-    echo "mic check: $mic is running, linked at both ends and the default source"
-    exit 0
-  fi
-  if ((SECONDS >= deadline)); then
-    fail "${failed[@]}"
-  fi
-  sleep 0.5
-done
+}
+
+# await <seconds> <judge>: polls until the judge has nothing to report.
+await() {
+  local deadline=$((SECONDS + $1))
+  while true; do
+    failed=()
+    "$2"
+    if ((${#failed[@]} == 0)); then
+      return
+    fi
+    if ((SECONDS >= deadline)); then
+      fail "${failed[@]}"
+    fi
+    sleep 0.5
+  done
+}
+
+# record <file>: records two seconds from the mic, as an app would.
+record() {
+  pw-record --target "$mic" --rate 48000 --channels 1 --format s16 "$1" \
+    >"$logs/pw-record.log" 2>&1 &
+  local recorder=$!
+  await 10 in_use
+  sleep 2
+  kill "$recorder" || fail "pw-record ended early"
+  wait "$recorder" || true
+}
+
+# A graph that looks right can still carry silence, so what counts is the
+# recording, where silence is zero bytes. Half a second of sound is enough.
+has_sound() {
+  (($(tr -d '\0' <"$1" | wc -c) > 48000))
+}
+
+# audiotestsrc stops for good, until its next start, when a late cycle leaves
+# it without a free buffer. It says so, which tells its silence from
+# Spectral's.
+tone_stalls() {
+  grep -c 'out of buffers' "$logs/pipewire.log" || true
+}
+
+# hear <name>: passes once a recording has sound in it, trying again only
+# when it was the tone that stopped.
+hear() {
+  local take=$HOME/$1.wav stalls
+  for _ in 1 2 3 4 5; do
+    stalls=$(tone_stalls)
+    record "$take"
+    await 20 at_rest
+    if has_sound "$take"; then
+      return
+    fi
+    if (($(tone_stalls) == stalls)); then
+      fail "$mic delivered silence to the $1 recording"
+    fi
+  done
+  fail "$tone kept stalling, so the $1 recording proves nothing"
+}
+
+await 30 at_rest
+# Twice, because waking the pipeline again is not the same as starting it.
+hear first
+hear second
+echo "mic check: $mic is linked at both ends and the default source, idles unused and delivered sound twice"
