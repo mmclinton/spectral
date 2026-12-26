@@ -143,7 +143,7 @@ The rules in `step` are load-bearing, and each exists because the obvious versio
 - No retry is issued while an attempt is in flight. A Bluetooth headset acquires its SCO transport *because* a capture stream asked for it, which routinely takes seconds; retrying on the interval would restart that from zero forever. The deadline is checked ahead of this, so a stream stuck connecting still expires on time.
 - Only a stream observed live closes the window. Counting a successful connect would hand a device that errors immediately afterward an unlimited number of full windows.
 
-A re-attach drops the format lock, so a replugged device is free to negotiate a different channel count, and calls `AudioProcessor::reset_for_reattach` to clear the stage state and flush the denoiser's overlap-add tail (`DENOISER_FLUSH_FRAMES`) rather than mixing it into the new stream.
+A re-attach drops the format lock, so a replugged device is free to negotiate a different channel count, and calls `AudioProcessor::reset_for_reattach` to clear the stage state and flush the denoiser's history (`DENOISER_FLUSH_FRAMES`) rather than mixing it into the new stream.
 
 While the window is open, the pipeline's `detached` atomic surfaces as `DaemonState::capture_detached`, which is what the GUI's "Reconnecting" status and `spectral status`'s `(reconnecting)` report. Anything that changes the capture stream's lifecycle has to keep this path intact: it is the difference between a call carrying on and an application losing its microphone mid-sentence.
 

@@ -23,11 +23,12 @@ fn vad_cutoff(threshold: i32) -> Option<f32> {
 /// region; deep rumble goes, voices keep their body.
 const RUMBLE_CUTOFF_HZ: f64 = 90.0;
 
-/// Silent frames pushed through RNNoise to clear it on a re-attach. It is a
-/// 50 % overlap-add analysis/synthesis, so one frame flushes the synthesis
-/// tail and a second clears the analysis window that the first one still
-/// spanned.
-const DENOISER_FLUSH_FRAMES: usize = 2;
+/// Silent frames pushed through RNNoise to clear it on a re-attach. Its
+/// pitch filter mixes in input from up to 1728 samples back
+/// (`PITCH_BUF_SIZE` in nnnoiseless), which takes four frames to push out.
+/// The fifth is for what its filters still ring with: on a 140 Hz tone the
+/// first resumed frame measures 60 dB down with it and 40 dB without.
+const DENOISER_FLUSH_FRAMES: usize = 5;
 
 /// The complete per-frame DSP chain, owned by the pipeline thread. Reads
 /// its settings from [`AppState`] atomics each frame, so toggles apply live
@@ -97,17 +98,18 @@ impl AudioProcessor {
     /// capture stream re-attaches. Allocation-free: it runs on the audio
     /// thread.
     ///
-    /// The denoiser is flushed rather than replaced. What its overlap-add
-    /// carries is not diffuse spectral history: `synthesis_mem` is 10 ms of
-    /// pre-disconnect samples that would be summed into the first resumed
-    /// frame, and `analysis_mem` puts another 10 ms of them into that
-    /// frame's transform window, so its gains and its VAD probability would
-    /// be decided about audio from before the outage. Silent frames push
-    /// both through, where `DenoiseState::new()` would allocate and nothing
-    /// on this path may. What survives is the recurrent net's own state,
-    /// which is a bias on the next few frames' gains and not audio.
+    /// The denoiser is flushed rather than replaced. What it carries is not
+    /// diffuse spectral history: `synthesis_mem` is 10 ms of pre-disconnect
+    /// samples that would be summed into the first resumed frame, and
+    /// `input_mem` holds another 36 ms that the transform window and the
+    /// pitch filter both read, so audio from before the outage would be
+    /// heard and would decide the resumed frames' gains and VAD
+    /// probability. Silent frames push both through, where
+    /// `DenoiseState::new()` would allocate and nothing on this path may.
+    /// What survives is the recurrent net's own state, which is a bias on
+    /// the next few frames' gains and not audio.
     ///
-    /// Costs roughly 100 µs once per re-attach, against a 10 ms frame
+    /// Costs roughly 250 µs once per re-attach, against a 10 ms frame
     /// budget.
     pub fn reset_for_reattach(&mut self) {
         self.highpass.reset();
@@ -240,9 +242,10 @@ mod tests {
     /// without the flush the first frame the resumed stream produces is a
     /// windowed fade-out of the syllable that was being spoken when the
     /// device was unplugged — measured at the full pre-outage level, not a
-    /// residue. Silence in after the reset therefore has to come out an
-    /// order of magnitude down at once and keep decaying, which is the
-    /// denoiser's own filter settling and not audio from before the gap.
+    /// residue. Its pitch filter reaches further back still, 36 ms into the
+    /// input. Silence in after the reset therefore has to come out more than
+    /// 50 dB down at once, which leaves the denoiser's own filters settling
+    /// and no audio from before the gap.
     ///
     /// Threshold 0 takes the gate's attenuation out of the measurement; its
     /// constant delay stays, so the first frames are the delay line's
@@ -270,9 +273,9 @@ mod tests {
 
         let first = peaks[LOOKAHEAD_FRAMES];
         assert!(
-            first * 10.0 < before_the_gap,
+            first * 500.0 < before_the_gap,
             "the first resumed frame peaks at {first} against {before_the_gap} before the \
-             gap — the overlap-add tail was spliced in"
+             gap — the denoiser still holds audio from before it"
         );
         let settled = peaks[LOOKAHEAD_FRAMES + 3];
         assert!(
