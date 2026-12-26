@@ -186,9 +186,8 @@ has_sound() {
   (($(tr -d '\0' <"$1" | wc -c) > 48000))
 }
 
-# audiotestsrc stops for good, until its next start, when a late cycle leaves
-# it without a free buffer. It says so, which tells its silence from
-# Spectral's.
+# audiotestsrc goes quiet until its next start when a late cycle leaves it
+# without a free buffer. It says so, which tells its silence from Spectral's.
 tone_stalls() {
   grep -c 'out of buffers' "$logs/pipewire.log" || true
 }

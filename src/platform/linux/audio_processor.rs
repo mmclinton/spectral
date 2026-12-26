@@ -109,10 +109,11 @@ impl AudioProcessor {
     /// pitch filter both read, so the old audio would be heard and would
     /// decide the resumed frames' gains and VAD probability. Silent frames
     /// push both through, where `DenoiseState::new()` would allocate and
-    /// nothing on this path may. What survives is the recurrent net's own
-    /// state, which is a bias on the next few frames' gains and not audio.
+    /// nothing on this path may. What survives is the net's memory
+    /// (its recurrent state, last gains and recent cepstra), which biases the
+    /// next few frames' gains and is not audio.
     ///
-    /// Costs roughly 100 µs once per gap, against a 10 ms frame budget.
+    /// Costs roughly 250 µs once per gap, against a 10 ms frame budget.
     pub fn reset(&mut self) {
         self.highpass.reset();
         for _ in 0..DENOISER_FLUSH_FRAMES {
@@ -238,9 +239,9 @@ mod tests {
             .collect()
     }
 
-    /// The seam a re-attach leaves. RNNoise's overlap-add holds 10 ms of
-    /// input in `analysis_mem` and 10 ms of output in `synthesis_mem`, so
-    /// without the flush the first frame the resumed stream produces is a
+    /// The seam a re-attach leaves. RNNoise's transform window spans 10 ms of
+    /// earlier input and `synthesis_mem` holds 10 ms of output, so without
+    /// the flush the first frame the resumed stream produces is a
     /// windowed fade-out of the syllable that was being spoken when the
     /// device was unplugged — measured at the full pre-outage level, not a
     /// residue. Its pitch filter reaches further back still, 36 ms into the

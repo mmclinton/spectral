@@ -137,8 +137,8 @@ pub struct DaemonState {
     /// Auto-level stage on/off; defaulted for the same reason.
     #[serde(default)]
     pub auto_level: bool,
-    /// Whether the mic is up but running on silence while it waits for its
-    /// capture device to return. Defaulted so a pre-1.0 daemon's payload
+    /// Whether the mic is up but silent while it waits for its capture
+    /// device to return. Defaulted so a pre-1.0 daemon's payload
     /// still parses; an older client that does not read it simply shows the
     /// mic as active, which it is.
     #[serde(default)]

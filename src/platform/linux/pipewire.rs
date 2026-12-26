@@ -83,7 +83,7 @@ const OUTPUT_BUFFER_CAP: usize = SAMPLE_RATE as usize;
 /// every stock configuration stays allocation-free.
 const MAX_QUANTUM: usize = 8192;
 
-/// How long the virtual mic keeps running with no capture stream attached
+/// How long the virtual mic stays up with no capture stream attached
 /// before the pipeline reports and exits.
 ///
 /// Thirty rather than twenty seconds because the two failure modes are not
@@ -312,11 +312,11 @@ struct FormatState {
     /// Poisoned by an unusable or renegotiated format: the process callback
     /// drops deliveries rather than deinterleave with a wrong stride.
     halted: AtomicBool,
-    /// Set when what the pipeline still holds belongs to audio that has
-    /// ended: the capture stream paused, and the next app to wake the mic
-    /// must not hear the last one's tail, or it was rebuilt, and a partial
-    /// frame captured at the old stride must not be decoded at the new one.
-    /// The feed emits silence while it is set. Consumed on the data thread,
+    /// Set when the capture stream pauses or is rebuilt, which makes the
+    /// audio the pipeline still holds unusable. After a pause, the next app
+    /// must not hear the last one's tail. After a rebuild, a partial frame
+    /// captured at the old stride must not be decoded at the new one. The
+    /// feed emits silence while it is set. Consumed on the data thread,
     /// inside the capture callback's existing borrow — both process
     /// callbacks hold that `RefCell` every cycle, so the main loop must
     /// never reach into `PipelineData` and has to hand this across as an
@@ -422,8 +422,8 @@ pub struct NativeAudioPipeline {
 }
 
 /// The three signals shared between [`NativeAudioPipeline`] and its thread
-/// body: the stop flag, the fatal failure slot, and whether the mic is
-/// currently running on silence with no capture attached.
+/// body: the stop flag, the fatal failure slot, and whether the mic is up
+/// with no capture attached.
 struct PipelineHandles {
     running: Arc<AtomicBool>,
     failure: Arc<Mutex<Option<String>>>,
@@ -580,8 +580,8 @@ impl NativeAudioPipeline {
             .then(|| "pipeline thread exited unexpectedly".to_string())
     }
 
-    /// Whether the capture stream is currently detached and the mic is
-    /// running on silence while it waits for its device to return.
+    /// Whether the capture stream is currently detached and the mic stays
+    /// up, silent, while it waits for its device to return.
     pub fn is_detached(&self) -> bool {
         self.detached.load(Ordering::SeqCst)
     }
@@ -1279,10 +1279,8 @@ fn process_capture_buffer(
             let valid_data = &slice[chunk_offset..chunk_offset + chunk_size];
             let mut pipeline_data = data.borrow_mut();
 
-            // The first delivery after a pause or a rebuild. Done here rather
-            // than on the main loop because the feed callback holds this
-            // `RefCell` every cycle, and a main-loop `borrow_mut` would race
-            // it.
+            // The first delivery after a pause or a rebuild. See
+            // `FormatState::stale` for why the main loop cannot do this.
             if format.stale.swap(false, Ordering::SeqCst) {
                 pipeline_data.drop_history();
             }
