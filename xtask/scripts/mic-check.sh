@@ -31,7 +31,6 @@ context.objects = [
 EOF
 
 pipewire >"$logs/pipewire.log" 2>&1 &
-wireplumber >"$logs/wireplumber.log" 2>&1 &
 
 # fail <reason...>: ends the check, printing what it saw from the least to
 # the most telling and the reasons last, since a failed step's report keeps
@@ -82,6 +81,8 @@ tone_has_ports() {
 }
 
 wait_for 10 "PipeWire socket" test -S "$XDG_RUNTIME_DIR/pipewire-0"
+# WirePlumber exits rather than wait for the socket.
+wireplumber >"$logs/wireplumber.log" 2>&1 &
 wait_for 20 "session manager" session_manager_is_up
 wait_for 10 "ports on $tone" tone_has_ports
 
