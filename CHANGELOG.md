@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- Spectral now goes idle when no application is using the virtual mic: it stops processing, uses no CPU for audio, and lets go of your input device until something opens the mic again. The virtual mic stays available throughout and the status still reads Active. A Bluetooth headset should no longer be held in its lower-quality call mode for as long as Spectral is on; it switches when an application starts using the mic, which can take a moment.
+
 ### Fixed
 - The NixOS module installs Spectral whether or not the flake's overlay is applied. Before, without the overlay it installed nixpkgs' unrelated Spectral typeface instead, with no error.
 - After an update, opening Spectral or running `spectral enable` replaces a background daemon still running the previous version, and the window turns the virtual mic back on if it was on. Before, the old daemon kept running until it was stopped or the session ended, and a daemon replaced for being too old came back with the mic off.

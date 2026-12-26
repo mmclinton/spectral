@@ -23,7 +23,7 @@ fn vad_cutoff(threshold: i32) -> Option<f32> {
 /// region; deep rumble goes, voices keep their body.
 const RUMBLE_CUTOFF_HZ: f64 = 90.0;
 
-/// Silent frames pushed through RNNoise to clear it on a re-attach. Its
+/// Silent frames pushed through RNNoise to clear it on a reset. Its
 /// pitch filter mixes in input from up to 1728 samples back
 /// (`PITCH_BUF_SIZE` in nnnoiseless), which takes four frames to push out.
 /// The fifth is for what its filters still ring with: on a 140 Hz tone the
@@ -39,7 +39,7 @@ pub struct AudioProcessor {
     highpass: HighPass,
     leveler: Leveler,
     gate: VoiceGate,
-    /// The re-attach flush's input and discarded output, held so that
+    /// The denoiser flush's input and discarded output, held so that
     /// running it costs no allocation on the audio thread.
     flush_silence: Vec<f32>,
     flush_sink: Vec<f32>,
@@ -93,25 +93,25 @@ impl AudioProcessor {
             .process(output, vad_probability, vad_cutoff(threshold));
     }
 
-    /// Drop the per-stage history that would otherwise splice pre-disconnect
-    /// audio, and a gain decided about it, into the resumed signal after the
-    /// capture stream re-attaches. Allocation-free: it runs on the audio
-    /// thread.
+    /// Drop the per-stage history that would otherwise splice audio from
+    /// before a gap, and a gain decided about it, into the resumed signal.
+    /// The gap is the capture stream pausing, because no app was using the
+    /// mic, or re-attaching after an unplug. Allocation-free: it runs on the
+    /// audio thread.
     ///
     /// The denoiser is flushed rather than replaced. What it carries is not
-    /// diffuse spectral history: `synthesis_mem` is 10 ms of pre-disconnect
-    /// samples that would be summed into the first resumed frame, and
+    /// diffuse spectral history: `synthesis_mem` is 10 ms of samples from
+    /// before the gap that would be summed into the first resumed frame, and
     /// `input_mem` holds another 36 ms that the transform window and the
-    /// pitch filter both read, so audio from before the outage would be
-    /// heard and would decide the resumed frames' gains and VAD
-    /// probability. Silent frames push both through, where
+    /// pitch filter both read, so the old audio would be heard and would
+    /// decide the resumed frames' gains and VAD probability. Silent frames push both through, where
     /// `DenoiseState::new()` would allocate and nothing on this path may.
     /// What survives is the recurrent net's own state, which is a bias on
     /// the next few frames' gains and not audio.
     ///
-    /// Costs roughly 250 µs once per re-attach, against a 10 ms frame
+    /// Costs roughly 250 µs once per gap, against a 10 ms frame
     /// budget.
-    pub fn reset_for_reattach(&mut self) {
+    pub fn reset(&mut self) {
         self.highpass.reset();
         self.leveler.reset();
         for _ in 0..DENOISER_FLUSH_FRAMES {
@@ -261,7 +261,7 @@ mod tests {
         }
         let before_the_gap = output.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
 
-        processor.reset_for_reattach();
+        processor.reset();
 
         let silence = vec![0.0; RNNOISE_FRAME_SIZE];
         let peaks: Vec<f32> = (0..LOOKAHEAD_FRAMES + 4)
