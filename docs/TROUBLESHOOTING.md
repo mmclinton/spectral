@@ -8,6 +8,10 @@ Click "Refresh", or see the in-app "Not seeing your device?" guide.
 
 Many applications enumerate input devices only at startup. Enable Spectral first, then restart the application.
 
+## An application still picks up the noise
+
+It is probably recording from your real microphone. Select the virtual mic in the application's own audio settings. If it offers no choice and follows your system's default input, turn on "System default" in Spectral and click "Apply".
+
 ## My multi-channel audio interface behaves oddly
 
 When the session manager splits an interface's inputs into separate sources, each shows up as its own labeled entry ("EVO4 Mic 1", "EVO4 Line 1", …) — pick the one your mic is plugged into.
@@ -39,7 +43,6 @@ Under `$XDG_STATE_HOME/spectral/recordings`, which is `~/.local/state/spectral/r
 
 ## Known limitations
 
-- Disabling Spectral does not restore your previous default input. When the virtual mic disappears, WirePlumber picks a fallback, which may not be the microphone you started with — re-select it in your sound settings if it matters.
 - Channel handling is validated for mono and stereo inputs only; the multi-channel path described above is untested. Bluetooth microphones work — validated with AirPods Pro 2 — but no other Bluetooth device or codec has been tried.
 - WirePlumber 0.4, which Ubuntu 24.04 ships, can switch a Bluetooth headset back to its music profile while Spectral is idle. The headset's microphone then disappears, and Spectral turns off after 30 seconds without it. Choosing the headset's call profile in your sound settings before you enable Spectral should prevent this.
 - Voice-test recordings are not restored in the UI after relaunching the GUI.
