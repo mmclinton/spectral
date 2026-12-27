@@ -61,8 +61,8 @@ impl VoiceGate {
     /// because the audio path calls it: the delay slots are refilled in place
     /// rather than reallocated.
     ///
-    /// Used when the capture stream re-attaches after a disconnect. The delay
-    /// line would otherwise emit [`LOOKAHEAD_FRAMES`] of pre-disconnect audio
+    /// Used after a gap in capture, a pause or a re-attach. The delay line
+    /// would otherwise emit [`LOOKAHEAD_FRAMES`] of audio from before the gap
     /// at the seam, and a gain left at unity would open the resumed signal on
     /// a decision made about the old one.
     pub fn reset(&mut self) {

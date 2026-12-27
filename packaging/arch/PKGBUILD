@@ -19,6 +19,7 @@ depends=(
   'glibc'
   'libpipewire'
   'pipewire'          # the media graph itself (WirePlumber drives it)
+  'pipewire-audio'    # sound cards and Bluetooth: PipeWire finds no microphone without it
   'wireplumber'       # session manager: owns the "default" metadata object
   'fontconfig'
   'ttf-font'          # any font: Slint's font discovery panics when fontconfig finds none

@@ -23,11 +23,12 @@ fn vad_cutoff(threshold: i32) -> Option<f32> {
 /// region; deep rumble goes, voices keep their body.
 const RUMBLE_CUTOFF_HZ: f64 = 90.0;
 
-/// Silent frames pushed through RNNoise to clear it on a re-attach. It is a
-/// 50 % overlap-add analysis/synthesis, so one frame flushes the synthesis
-/// tail and a second clears the analysis window that the first one still
-/// spanned.
-const DENOISER_FLUSH_FRAMES: usize = 2;
+/// Silent frames pushed through RNNoise to clear it on a reset. Its
+/// pitch filter mixes in input from up to 1728 samples back
+/// (`PITCH_BUF_SIZE` in nnnoiseless), which takes four frames to push out.
+/// The fifth is for what its filters still ring with: on a 140 Hz tone the
+/// first resumed frame measures 60 dB down with it and 40 dB without.
+const DENOISER_FLUSH_FRAMES: usize = 5;
 
 /// The complete per-frame DSP chain, owned by the pipeline thread. Reads
 /// its settings from [`AppState`] atomics each frame, so toggles apply live
@@ -38,7 +39,7 @@ pub struct AudioProcessor {
     highpass: HighPass,
     leveler: Leveler,
     gate: VoiceGate,
-    /// The re-attach flush's input and discarded output, held so that
+    /// The denoiser flush's input and discarded output, held so that
     /// running it costs no allocation on the audio thread.
     flush_silence: Vec<f32>,
     flush_sink: Vec<f32>,
@@ -92,26 +93,29 @@ impl AudioProcessor {
             .process(output, vad_probability, vad_cutoff(threshold));
     }
 
-    /// Drop the per-stage history that would otherwise splice pre-disconnect
-    /// audio, and a gain decided about it, into the resumed signal after the
-    /// capture stream re-attaches. Allocation-free: it runs on the audio
+    /// Drop the history that would otherwise splice audio from before a gap,
+    /// and a gate decision made about it, into the resumed signal. The gap is
+    /// the capture stream pausing, because no app was using the mic, or
+    /// re-attaching after an unplug. Allocation-free: it runs on the audio
     /// thread.
     ///
-    /// The denoiser is flushed rather than replaced. What its overlap-add
-    /// carries is not diffuse spectral history: `synthesis_mem` is 10 ms of
-    /// pre-disconnect samples that would be summed into the first resumed
-    /// frame, and `analysis_mem` puts another 10 ms of them into that
-    /// frame's transform window, so its gains and its VAD probability would
-    /// be decided about audio from before the outage. Silent frames push
-    /// both through, where `DenoiseState::new()` would allocate and nothing
-    /// on this path may. What survives is the recurrent net's own state,
-    /// which is a bias on the next few frames' gains and not audio.
+    /// The leveler is left alone. It holds no audio, and the same microphone
+    /// is coming back, so the gain it settled on still fits.
     ///
-    /// Costs roughly 100 µs once per re-attach, against a 10 ms frame
-    /// budget.
-    pub fn reset_for_reattach(&mut self) {
+    /// The denoiser is flushed rather than replaced. What it carries is not
+    /// diffuse spectral history: `synthesis_mem` is 10 ms of samples from
+    /// before the gap that would be summed into the first resumed frame, and
+    /// `input_mem` holds another 36 ms that the transform window and the
+    /// pitch filter both read, so the old audio would be heard and would
+    /// decide the resumed frames' gains and VAD probability. Silent frames
+    /// push both through, where `DenoiseState::new()` would allocate and
+    /// nothing on this path may. What survives is the net's memory
+    /// (its recurrent state, last gains and recent cepstra), which biases the
+    /// next few frames' gains and is not audio.
+    ///
+    /// Costs roughly 250 µs once per gap, against a 10 ms frame budget.
+    pub fn reset(&mut self) {
         self.highpass.reset();
-        self.leveler.reset();
         for _ in 0..DENOISER_FLUSH_FRAMES {
             self.denoiser
                 .process_frame(&mut self.flush_sink, &self.flush_silence);
@@ -235,14 +239,15 @@ mod tests {
             .collect()
     }
 
-    /// The seam a re-attach leaves. RNNoise's overlap-add holds 10 ms of
-    /// input in `analysis_mem` and 10 ms of output in `synthesis_mem`, so
-    /// without the flush the first frame the resumed stream produces is a
+    /// The seam a re-attach leaves. RNNoise's transform window spans 10 ms of
+    /// earlier input and `synthesis_mem` holds 10 ms of output, so without
+    /// the flush the first frame the resumed stream produces is a
     /// windowed fade-out of the syllable that was being spoken when the
     /// device was unplugged — measured at the full pre-outage level, not a
-    /// residue. Silence in after the reset therefore has to come out an
-    /// order of magnitude down at once and keep decaying, which is the
-    /// denoiser's own filter settling and not audio from before the gap.
+    /// residue. Its pitch filter reaches further back still, 36 ms into the
+    /// input. Silence in after the reset therefore has to come out more than
+    /// 50 dB down at once, which leaves the denoiser's own filters settling
+    /// and no audio from before the gap.
     ///
     /// Threshold 0 takes the gate's attenuation out of the measurement; its
     /// constant delay stays, so the first frames are the delay line's
@@ -258,7 +263,7 @@ mod tests {
         }
         let before_the_gap = output.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
 
-        processor.reset_for_reattach();
+        processor.reset();
 
         let silence = vec![0.0; RNNOISE_FRAME_SIZE];
         let peaks: Vec<f32> = (0..LOOKAHEAD_FRAMES + 4)
@@ -270,15 +275,39 @@ mod tests {
 
         let first = peaks[LOOKAHEAD_FRAMES];
         assert!(
-            first * 10.0 < before_the_gap,
+            first * 500.0 < before_the_gap,
             "the first resumed frame peaks at {first} against {before_the_gap} before the \
-             gap — the overlap-add tail was spliced in"
+             gap — the denoiser still holds audio from before it"
         );
         let settled = peaks[LOOKAHEAD_FRAMES + 3];
         assert!(
             settled * 500.0 < before_the_gap,
             "the seam still peaks at {settled} four frames in; it is not decaying"
         );
+    }
+
+    /// Every pause between two recordings goes through a reset, and boosts
+    /// climb at only 3 dB/s, so a gain that started over would leave a quiet
+    /// voice too quiet for the first seconds of each call.
+    #[test]
+    fn auto_level_keeps_its_gain_across_a_reset() {
+        let mut processor = AudioProcessor::new(Arc::new(AppState::new()));
+        let quiet = sine(220.0, 1_000.0, 0);
+        for _ in 0..400 {
+            processor.leveler.process(&mut quiet.clone(), 1.0);
+        }
+        // Without voice the leveler applies its gain and leaves it alone.
+        let level = |processor: &mut AudioProcessor| {
+            let mut frame = quiet.clone();
+            processor.leveler.process(&mut frame, 0.0);
+            frame_rms(&frame)
+        };
+        let before = level(&mut processor);
+        assert!(before > 3.0 * frame_rms(&quiet), "the gain never rose");
+
+        processor.reset();
+
+        assert_eq!(level(&mut processor), before);
     }
 
     #[test]

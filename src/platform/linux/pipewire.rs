@@ -49,12 +49,28 @@ pub const MAX_INPUT_CHANNELS: u32 = 8;
 /// RNNoise expects.
 pub const RNNOISE_SCALE_FACTOR: f32 = 32768.0;
 
+/// Couples the capture stream, the feed stream and the virtual mic node, so
+/// that the pipeline runs only while an app has the mic open.
+///
+/// `node.passive` on both streams lets PipeWire stop them, and the input
+/// device, once nothing reads the mic. The group is what wakes them again,
+/// because the audio crosses from capture to feed inside this process, where
+/// PipeWire cannot see it. Each omission fails quietly:
+///
+/// - Passive streams outside the group: the capture stream stays stopped
+///   while an app records, and the app gets silence from a mic that reports
+///   Active.
+/// - The mic node outside the group: `WirePlumber` follows link groups from
+///   the recording app to a Bluetooth headset, so it never finds the headset
+///   and never switches it to the profile that has a microphone.
+const LINK_GROUP: &str = "spectral-native";
+
 /// Maximum time to wait for the pipeline thread to finish its PipeWire setup.
 pub(crate) const PIPELINE_READY_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Backstop bound on the capture→feed buffer (1 s of mono audio). The linked
-/// virtual-mic node drives its own graph section, so the feed drains
-/// continuously and this should be unreachable in practice.
+/// Backstop bound on the capture→feed buffer (1 s of mono audio). Capture and
+/// feed run in the same graph cycles, so the feed drains as fast as capture
+/// fills it and this should be unreachable in practice.
 const OUTPUT_BUFFER_CAP: usize = SAMPLE_RATE as usize;
 
 /// Largest per-callback delivery the buffers reserve for, in samples per
@@ -67,7 +83,7 @@ const OUTPUT_BUFFER_CAP: usize = SAMPLE_RATE as usize;
 /// every stock configuration stays allocation-free.
 const MAX_QUANTUM: usize = 8192;
 
-/// How long the virtual mic keeps running with no capture stream attached
+/// How long the virtual mic stays up with no capture stream attached
 /// before the pipeline reports and exits.
 ///
 /// Thirty rather than twenty seconds because the two failure modes are not
@@ -296,13 +312,16 @@ struct FormatState {
     /// Poisoned by an unusable or renegotiated format: the process callback
     /// drops deliveries rather than deinterleave with a wrong stride.
     halted: AtomicBool,
-    /// Set when a rebuilt capture stream needs the buffered input dropped:
-    /// a partial frame captured at the old stride must not be decoded at
-    /// the new one. Consumed on the data thread, inside the capture
-    /// callback's existing borrow — both process callbacks hold that
-    /// `RefCell` every cycle, so the main loop must never reach into
-    /// `PipelineData` and has to hand this across as an atomic instead.
-    reset_input: AtomicBool,
+    /// Set when the capture stream pauses or is rebuilt, which makes the
+    /// audio the pipeline still holds unusable. After a pause, the next app
+    /// must not hear the last one's tail. After a rebuild, a partial frame
+    /// captured at the old stride must not be decoded at the new one. The
+    /// feed emits silence while it is set. Consumed on the data thread,
+    /// inside the capture callback's existing borrow — both process
+    /// callbacks hold that `RefCell` every cycle, so the main loop must
+    /// never reach into `PipelineData` and has to hand this across as an
+    /// atomic instead.
+    stale: AtomicBool,
 }
 
 impl FormatState {
@@ -311,7 +330,7 @@ impl FormatState {
             channels: AtomicU32::new(channels),
             locked: AtomicBool::new(false),
             halted: AtomicBool::new(false),
-            reset_input: AtomicBool::new(false),
+            stale: AtomicBool::new(false),
         }
     }
 
@@ -324,7 +343,11 @@ impl FormatState {
     /// on its way out and never reaches a re-attach.
     fn reset_for_reattach(&self) {
         self.locked.store(false, Ordering::SeqCst);
-        self.reset_input.store(true, Ordering::SeqCst);
+        self.mark_stale();
+    }
+
+    fn mark_stale(&self) {
+        self.stale.store(true, Ordering::SeqCst);
     }
 }
 
@@ -374,6 +397,14 @@ impl PipelineData {
             processed_scratch: vec![0.0; RNNOISE_FRAME_SIZE],
         }
     }
+
+    /// Forget all audio held so far. Runs on the RT thread, so the rings
+    /// keep their memory.
+    fn drop_history(&mut self) {
+        self.input_buffer.clear();
+        self.output_buffer.clear();
+        self.processor.reset();
+    }
 }
 
 /// Handle to the dedicated audio thread running the PipeWire mainloop.
@@ -391,8 +422,8 @@ pub struct NativeAudioPipeline {
 }
 
 /// The three signals shared between [`NativeAudioPipeline`] and its thread
-/// body: the stop flag, the fatal failure slot, and whether the mic is
-/// currently running on silence with no capture attached.
+/// body: the stop flag, the fatal failure slot, and whether the mic is up
+/// with no capture attached.
 struct PipelineHandles {
     running: Arc<AtomicBool>,
     failure: Arc<Mutex<Option<String>>>,
@@ -549,8 +580,8 @@ impl NativeAudioPipeline {
             .then(|| "pipeline thread exited unexpectedly".to_string())
     }
 
-    /// Whether the capture stream is currently detached and the mic is
-    /// running on silence while it waits for its device to return.
+    /// Whether the capture stream is currently detached and the mic stays
+    /// up, silent, while it waits for its device to return.
     pub fn is_detached(&self) -> bool {
         self.detached.load(Ordering::SeqCst)
     }
@@ -660,6 +691,8 @@ fn connect_capture_stream<'c>(
         // so the reconnect window opens and the mic node stays up.
         "node.dont-reconnect" => "true",
         "node.dont-fallback" => "true",
+        *pipewire::keys::NODE_PASSIVE => "true",
+        *pipewire::keys::NODE_LINK_GROUP => LINK_GROUP,
     };
 
     let capture_stream = StreamBox::new(core, "spectral-capture", capture_props)?;
@@ -670,6 +703,7 @@ fn connect_capture_stream<'c>(
     let capture_live = wiring.live.clone();
     let capture_error = wiring.error.clone();
     let capture_ready = wiring.ready.clone();
+    let paused_format = wiring.format_state.clone();
     // Each callback carries its own handle rather than reaching through the
     // listener's user data, which is what keeps the main-loop handler off
     // the RT callback's `RefCell`. See [`FormatState`].
@@ -687,6 +721,12 @@ fn connect_capture_stream<'c>(
                 capture_lost.set(true);
             }
             StreamState::Paused | StreamState::Streaming => {
+                // Marked on the way into the pause rather than out of it:
+                // the first callbacks after a wake can run before this
+                // thread hears about the wake.
+                if matches!(new, StreamState::Paused) {
+                    paused_format.mark_stale();
+                }
                 capture_ready.capture.set(true);
                 capture_live.set(true);
             }
@@ -812,6 +852,7 @@ fn run_pipeline(
             *pipewire::keys::NODE_DESCRIPTION => virtual_name,
             *pipewire::keys::MEDIA_CLASS => "Audio/Source/Virtual",
             *pipewire::keys::NODE_VIRTUAL => "true",
+            *pipewire::keys::NODE_LINK_GROUP => LINK_GROUP,
             "audio.position" => "[ MONO ]",
             "device.icon-name" => "audio-input-microphone",
         },
@@ -846,6 +887,8 @@ fn run_pipeline(
         *pipewire::keys::NODE_NAME => "spectral-native-feed",
         *pipewire::keys::NODE_DESCRIPTION => "Spectral Native Feed",
         *pipewire::keys::NODE_LATENCY => "480/48000",
+        *pipewire::keys::NODE_PASSIVE => "true",
+        *pipewire::keys::NODE_LINK_GROUP => LINK_GROUP,
     };
 
     let feed_stream = StreamBox::new(&core, "spectral-feed", feed_props)?;
@@ -858,11 +901,19 @@ fn run_pipeline(
     let feed_format_state = format_state.clone();
     let _feed_listener = feed_stream
         .add_local_listener_with_user_data(feed_data)
-        .state_changed(move |_stream, _data, _old, new| match new {
+        .state_changed(move |stream, _data, _old, new| match new {
             StreamState::Error(msg) => {
                 record_failure(&feed_failure, format!("feed stream error: {msg}"));
             }
-            StreamState::Paused | StreamState::Streaming => feed_ready.feed.set(true),
+            StreamState::Paused => {
+                // Buffers already handed to PipeWire are out of reach of
+                // `drop_history`, and would play first on the next wake.
+                if let Err(e) = stream.flush(false) {
+                    eprintln!("[pipeline] warning: failed to flush the paused feed: {e}");
+                }
+                feed_ready.feed.set(true);
+            }
+            StreamState::Streaming => feed_ready.feed.set(true),
             _ => {}
         })
         // The output side needs the same guarantee as the input side:
@@ -1227,6 +1278,13 @@ fn process_capture_buffer(
 
             let valid_data = &slice[chunk_offset..chunk_offset + chunk_size];
             let mut pipeline_data = data.borrow_mut();
+
+            // The first delivery after a pause or a rebuild. See
+            // `FormatState::stale` for why the main loop cannot do this.
+            if format.stale.swap(false, Ordering::SeqCst) {
+                pipeline_data.drop_history();
+            }
+
             let PipelineData {
                 processor,
                 input_buffer,
@@ -1234,14 +1292,6 @@ fn process_capture_buffer(
                 mono_scratch,
                 processed_scratch,
             } = &mut *pipeline_data;
-
-            // The rebuilt stream's first delivery. Done here rather than on
-            // the main loop because the feed callback holds this `RefCell`
-            // every cycle, and a main-loop `borrow_mut` would race it.
-            if format.reset_input.swap(false, Ordering::SeqCst) {
-                input_buffer.clear();
-                processor.reset_for_reattach();
-            }
 
             // `as_chunks` hands back `[u8; 4]` rather than a slice, so the
             // four bounds checks per sample that indexing needs are gone
@@ -1303,6 +1353,38 @@ fn cap_buffer(buf: &mut Vec<f32>, max: usize) {
     }
 }
 
+/// Move buffered output into `slice` as f32 little-endian and return how many
+/// samples it now holds.
+///
+/// With nothing to play — an underrun such as the first cycles after enable,
+/// or a buffer that is `stale` and waiting for the capture side to drop it —
+/// it emits silence sized to `requested`, so the mic never produces an empty
+/// cycle.
+fn fill_feed(buffered: &mut Vec<f32>, slice: &mut [u8], requested: usize, stale: bool) -> usize {
+    let max_samples = slice.len() / 4;
+    let available = if stale {
+        0
+    } else {
+        buffered.len().min(max_samples)
+    };
+
+    if available > 0 {
+        for (i, sample) in buffered[..available].iter().enumerate() {
+            slice[i * 4..i * 4 + 4].copy_from_slice(&sample.to_le_bytes());
+        }
+        buffered.drain(..available);
+        return available;
+    }
+
+    let samples = if requested > 0 {
+        requested.min(max_samples)
+    } else {
+        max_samples
+    };
+    slice[..samples * 4].fill(0);
+    samples
+}
+
 fn process_source_buffer(
     stream: &pipewire::stream::Stream,
     data: &mut Rc<RefCell<PipelineData>>,
@@ -1328,26 +1410,8 @@ fn process_source_buffer(
         if let Some(slice) = datas[0].data() {
             let mut pipeline_data = data.borrow_mut();
 
-            let max_samples = slice.len() / 4;
-            let available = pipeline_data.output_buffer.len().min(max_samples);
-
-            let samples = if available > 0 {
-                for (i, sample) in pipeline_data.output_buffer[..available].iter().enumerate() {
-                    slice[i * 4..i * 4 + 4].copy_from_slice(&sample.to_le_bytes());
-                }
-                pipeline_data.output_buffer.drain(..available);
-                available
-            } else {
-                // Underrun (e.g. the first cycles after enable): emit silence
-                // sized to the request so the mic never produces an empty cycle.
-                let samples = if requested > 0 {
-                    requested.min(max_samples)
-                } else {
-                    max_samples
-                };
-                slice[..samples * 4].fill(0);
-                samples
-            };
+            let stale = format.stale.load(Ordering::SeqCst);
+            let samples = fill_feed(&mut pipeline_data.output_buffer, slice, requested, stale);
 
             // PipeWire reads nothing from the buffer until the chunk
             // describes it.
@@ -1708,6 +1772,64 @@ mod tests {
                 "at {channels} channels the peak is {peak} samples, past the reserved {reserved}"
             );
         }
+    }
+
+    fn feed_samples(bytes: &[u8]) -> Vec<f32> {
+        let (samples, _) = bytes.as_chunks::<4>();
+        samples.iter().map(|s| f32::from_le_bytes(*s)).collect()
+    }
+
+    /// Between a wake and the first capture delivery the feed can run with
+    /// audio from before the pause still buffered; the app that woke the mic
+    /// must not hear it.
+    #[test]
+    fn a_stale_feed_emits_silence_until_the_capture_side_resets() {
+        let mut buffered = vec![0.5f32; 6];
+        let mut out = [0xffu8; 4 * 4];
+
+        let written = fill_feed(&mut buffered, &mut out, 4, true);
+        assert_eq!(written, 4);
+        assert_eq!(feed_samples(&out), [0.0; 4]);
+
+        let written = fill_feed(&mut buffered, &mut out, 4, false);
+        assert_eq!(written, 4);
+        assert_eq!(feed_samples(&out), [0.5; 4]);
+    }
+
+    #[test]
+    fn the_feed_drains_what_is_buffered_and_covers_an_underrun_with_silence() {
+        let mut buffered = vec![0.25f32, 0.5];
+        let mut out = [0xffu8; 4 * 4];
+
+        assert_eq!(fill_feed(&mut buffered, &mut out, 4, false), 2);
+        assert_eq!(feed_samples(&out[..8]), [0.25, 0.5]);
+        assert!(buffered.is_empty());
+
+        assert_eq!(fill_feed(&mut buffered, &mut out, 3, false), 3);
+        assert_eq!(feed_samples(&out[..12]), [0.0; 3]);
+
+        // No request, and one past the buffer: both mean the whole buffer.
+        assert_eq!(fill_feed(&mut buffered, &mut out, 0, false), 4);
+        assert_eq!(fill_feed(&mut buffered, &mut out, 9, false), 4);
+    }
+
+    #[test]
+    fn dropping_the_history_empties_both_rings_without_giving_up_their_memory() {
+        use crate::state::AppState;
+        use std::sync::Arc;
+
+        let mut data = PipelineData::new(AudioProcessor::new(Arc::new(AppState::new())));
+        let reserved = (data.input_buffer.capacity(), data.output_buffer.capacity());
+        data.input_buffer.extend([0.5; 100]);
+        data.output_buffer.extend([0.5; 100]);
+
+        data.drop_history();
+
+        assert!(data.input_buffer.is_empty() && data.output_buffer.is_empty());
+        assert_eq!(
+            (data.input_buffer.capacity(), data.output_buffer.capacity()),
+            reserved
+        );
     }
 
     #[test]
