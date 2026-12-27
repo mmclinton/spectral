@@ -1,133 +1,129 @@
-// The window's bottom chrome: unsaved-changes display and the mic actions.
-// The left slot is a fixed-height region whose content swaps by state, so
-// chips or hints appearing never resize the footer.
+// The bottom band: what to do next, or which changes are waiting, and the
+// button that applies them. Both texts use the same slots, so the band never
+// changes size.
 
-import { AppButton } from "controls.slint";
+import { AppButton, TextLine } from "controls.slint";
 import { Theme } from "theme.slint";
 
 export component Footer inherits Rectangle {
+    in property <bool> compact;
     in property <bool> mic_enabled;
+    in property <bool> reconnecting;
     in property <bool> is_recording;
-    in property <[string]> unsaved_changes;
+    in property <bool> has_devices;
+    in property <bool> has_selection;
+    in property <string> mic_name_text;
+    in property <string> live_input_name;
+    in property <string> live_mic_name;
+    // Only while the mic is on: with it off, nothing waits to be applied.
+    in property <[string]> changes;
 
-    callback enable_clicked();
-    callback disable_clicked();
+    callback apply_clicked();
 
-    height: 58px;
-    background: Theme.panel;
+    private property <bool> has_changes: root.changes.length > 0;
+    private property <length> room: apply.x - Theme.u(24) - Theme.u(28);
+
+    private property <string> guidance: root.is_recording ? "Stop the recording to turn this off."
+        : root.reconnecting ? "\{root.live_input_name} is disconnected."
+        : root.mic_enabled ? "Choose \{root.live_mic_name} in any app."
+        : !root.has_devices ? "Connect a microphone first."
+        : !root.has_selection ? "Choose a microphone first."
+        : root.mic_name_text == "" ? "Enter a virtual mic name first."
+        : "Turn on to make \{root.mic_name_text} available to other apps.";
+    private property <string> detail: root.is_recording ? ""
+        : root.reconnecting ? "If it is not back within 30 seconds, the virtual mic turns off."
+        : root.mic_enabled ? "It keeps running after you close this window."
+        : "";
+    private property <bool> on_two_lines: root.detail != "" && one_line.preferred-width > root.room;
+
+    background: root.has_changes ? Theme.raised : Theme.bg;
 
     Rectangle {
+        x: 0px;
         y: 0px;
         width: parent.width;
         height: 1px;
-        background: Theme.border;
+        background: Theme.line;
+    }
+
+    one_line := TextLine {
+        visible: !root.has_changes && !root.on_two_lines;
+        x: Theme.u(28);
+        y: Theme.u(23);
+        width: root.room;
+        height: Theme.u(20);
+        text: root.reconnecting && !root.is_recording
+            ? "If \{root.live_input_name} is not back within 30 seconds, the virtual mic turns off."
+            : root.detail == "" ? root.guidance
+            : root.guidance + " " + root.detail;
+        color: Theme.text_muted;
+        overflow: elide;
+    }
+
+    TextLine {
+        visible: !root.has_changes && root.on_two_lines;
+        x: Theme.u(28);
+        y: Theme.u(13);
+        width: root.room;
+        height: Theme.u(20);
+        text: root.guidance;
+        color: Theme.text_muted;
+        overflow: elide;
+    }
+
+    TextLine {
+        visible: root.has_changes || root.on_two_lines;
+        x: Theme.u(28);
+        y: Theme.u(33);
+        width: root.room;
+        height: Theme.u(20);
+        text: !root.has_changes ? root.detail
+            : root.is_recording ? "You can apply once the recording stops."
+            : root.mic_name_text == "" ? "Enter a name to apply."
+            : !root.has_selection ? "Choose a microphone to apply."
+            : "Applying briefly interrupts any app using the virtual mic.";
+        font-size: Theme.font_small;
+        color: Theme.text_muted;
+        overflow: elide;
+    }
+
+    title := TextLine {
+        visible: root.has_changes;
+        x: Theme.u(28);
+        y: Theme.u(13);
+        height: Theme.u(20);
+        text: root.compact ? "\{root.changes.length} not applied:"
+            : root.changes.length == 1 ? "1 change not applied:"
+            : "\{root.changes.length} changes not applied:";
+        font-weight: 600;
+        color: Theme.changed;
     }
 
     HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-top: 12px;
-        padding-bottom: 12px;
-        spacing: 12px;
+        visible: root.has_changes;
+        x: title.x + title.preferred-width + Theme.u(8);
+        y: Theme.u(13);
+        height: Theme.u(20);
+        alignment: start;
 
-        Rectangle {
-            horizontal-stretch: 1;
-            height: 34px;
-
-            if !root.mic_enabled: Text {
-                width: 100%;
-                height: 100%;
-                text: "Select a source, then enable the virtual mic";
-                font-size: Theme.font_caption;
-                color: Theme.text_muted;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            if root.mic_enabled && root.unsaved_changes.length == 0: Text {
-                width: 100%;
-                height: 100%;
-                text: "No unsaved changes";
-                font-size: Theme.font_caption;
-                color: Theme.text_muted;
-                vertical-alignment: center;
-            }
-
-            if root.mic_enabled && root.unsaved_changes.length > 0: HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-
-                VerticalLayout {
-                    alignment: center;
-
-                    Rectangle {
-                        width: 7px;
-                        height: 7px;
-                        border-radius: 3.5px;
-                        background: Theme.warn;
-                    }
-                }
-
-                Text {
-                    text: root.unsaved_changes.length == 1
-                        ? "1 unsaved change"
-                        : "\{root.unsaved_changes.length} unsaved changes";
-                    font-size: Theme.font_caption;
-                    font-weight: 700;
-                    color: Theme.warn;
-                    vertical-alignment: center;
-                }
-
-                // Two chips is what the 720px minimum width holds: the count text
-                // plus three of the longer labels overruns this slot and slides under
-                // the Disable button. Past two, the count alone carries the message.
-                if root.unsaved_changes.length <= 2: HorizontalLayout {
-                    spacing: 6px;
-
-                    for label in root.unsaved_changes: VerticalLayout {
-                        alignment: center;
-
-                        Rectangle {
-                            height: 20px;
-                            background: Theme.warn_bg;
-                            border-color: Theme.warn_border;
-                            border-width: 2px;
-                            border-radius: self.height / 2;
-
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-
-                                Text {
-                                    text: label;
-                                    font-size: Theme.font_caption;
-                                    color: Theme.warn;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        for label[i] in root.changes: TextLine {
+            text: i + 1 < root.changes.length ? label + ", " : label;
         }
+    }
 
-        if root.mic_enabled: AppButton {
-            min-width: 110px;
-            text: "Disable";
-            enabled: !root.is_recording;
-            clicked => {
-                root.disable_clicked();
-            }
-        }
-
-        AppButton {
-            min-width: 110px;
-            text: root.mic_enabled ? "Apply" : "Enable";
-            primary: true;
-            enabled: !root.is_recording;
-            clicked => {
-                root.enable_clicked();
-            }
+    apply := AppButton {
+        x: parent.width - Theme.u(28) - self.width;
+        y: Theme.u(12);
+        width: Theme.u(110);
+        height: Theme.u(42);
+        text: "Apply";
+        font_size: Theme.font_label;
+        filled: true;
+        fill: Theme.changed;
+        disabled_fill: root.background;
+        enabled: root.has_changes && !root.is_recording && root.mic_name_text != "" && root.has_selection;
+        clicked => {
+            root.apply_clicked();
         }
     }
 }

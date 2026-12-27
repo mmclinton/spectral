@@ -2,100 +2,91 @@
 // every state: the threshold is editable before the mic comes up, so dimming
 // it would mislabel a live control as inert.
 
-import { AppSlider } from "controls.slint";
+import { AppSlider, NumberField, TextLine } from "controls.slint";
 import { Theme } from "theme.slint";
 
 export component ThresholdBand inherits Rectangle {
     in-out property <int> value;
+    // The applied value, when the slider no longer shows it.
+    in property <string> was;
 
     callback threshold_changed(int);
 
-    // Fixed so the band never reflows. 84px against 79px of
-    // content (10 + 21 heading + 2 + 20 slider + 2 + 14 anchors + 10) - the
-    // remainder is the slider's own breathing room.
-    height: 84px;
-    background: Theme.bg;
-
     Rectangle {
+        x: 0px;
         y: parent.height - 1px;
         width: parent.width;
         height: 1px;
-        background: Theme.border_subtle;
+        background: Theme.line;
     }
 
-    VerticalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-top: 10px;
-        padding-bottom: 10px;
-        spacing: 2px;
+    title := TextLine {
+        x: Theme.u(28);
+        y: Theme.u(21);
+        height: Theme.u(24);
+        text: "Voice threshold";
+        font-size: Theme.font_heading;
+        font-weight: 600;
+    }
 
-        HorizontalLayout {
-            spacing: 10px;
+    TextLine {
+        x: title.x + title.preferred-width + Theme.u(14);
+        y: Theme.u(23);
+        height: Theme.u(20);
+        text: "How sure Spectral must be that it hears a voice.";
+        color: Theme.text_muted;
+    }
 
-            Text {
-                text: "Input Threshold";
-                font-size: Theme.font_emphasis;
-                font-weight: 700;
-                color: white;
-                vertical-alignment: center;
-            }
-
-            Text {
-                text: "gate opens on voice confidence above threshold";
-                font-size: Theme.font_caption;
-                color: Theme.text_muted;
-                vertical-alignment: center;
-            }
-
-            Rectangle { horizontal-stretch: 1; }
-
-            Text {
-                text: "\{root.value}%";
-                font-size: Theme.font_display;
-                font-weight: 700;
-                color: Theme.accent_bright;
-                vertical-alignment: center;
-            }
+    // Taller than it looks, which makes the thumb easy to grab. It comes
+    // before the number field, whose lower edge it reaches.
+    AppSlider {
+        x: Theme.u(28);
+        y: Theme.u(44);
+        width: parent.width - Theme.u(56);
+        height: Theme.u(44);
+        label: "Voice threshold";
+        value <=> root.value;
+        changed(value) => {
+            root.threshold_changed(value);
         }
+    }
 
-        AppSlider {
-            label: "Input Threshold";
-            value <=> root.value;
-            minimum: 0;
-            maximum: 100;
-            changed(value) => {
-                // Don't auto-apply - the GUI recomputes its unsaved-changes chips
-                root.threshold_changed(value);
-            }
+    if root.was != "": TextLine {
+        x: number.x - self.preferred-width - Theme.u(12);
+        y: Theme.u(23);
+        height: Theme.u(20);
+        text: "Was " + root.was;
+        font-size: Theme.font_small;
+        color: Theme.changed;
+    }
+
+    number := NumberField {
+        x: parent.width - Theme.u(28) - self.width;
+        y: Theme.u(14);
+        width: Theme.u(64);
+        height: Theme.u(38);
+        label: "Voice threshold";
+        value <=> root.value;
+        changed(value) => {
+            root.threshold_changed(value);
         }
+    }
 
-        // The endpoint anchors stay flush with the track ends. The labels
-        // bind x, which keeps them out of the width-constraint aggregation
-        // - width-bound layout children report their width as both minimum
-        // and maximum, locking the window to its launch width.
-        Rectangle {
-            height: anchor_left.preferred-height;
+    TextLine {
+        x: Theme.u(28);
+        y: Theme.u(80);
+        height: Theme.u(20);
+        text: "Noise removal only";
+        font-size: Theme.font_small;
+        color: Theme.text_muted;
+    }
 
-            anchor_left := Text {
-                x: 0px;
-                y: 0px;
-                width: parent.width / 2;
-                text: "0% · denoise only";
-                font-size: Theme.font_caption;
-                color: Theme.text_muted;
-                horizontal-alignment: left;
-            }
-
-            Text {
-                x: parent.width / 2;
-                y: 0px;
-                width: parent.width / 2;
-                text: "100% · strict";
-                font-size: Theme.font_caption;
-                color: Theme.text_muted;
-                horizontal-alignment: right;
-            }
-        }
+    TextLine {
+        x: parent.width - Theme.u(28) - self.preferred-width;
+        y: Theme.u(80);
+        height: Theme.u(20);
+        text: "Strictest";
+        font-size: Theme.font_small;
+        color: Theme.text_muted;
     }
 }

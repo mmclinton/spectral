@@ -1,0 +1,250 @@
+// What every control does. Takes the place of the settings and the voice
+// test; the header and the footer stay in use around it.
+
+import { AppButton, Scroller, TextLine } from "controls.slint";
+import { ClickableLink } from "links.slint";
+import { Theme } from "theme.slint";
+
+struct HelpTopic {
+    title: string,
+    text: string,
+    // Shown under the text, and opens the device help. Empty for none.
+    link: string,
+}
+
+// The chrome both help panes share. The title row stays put while the rest
+// scrolls, which keeps the way back in sight.
+export component HelpFrame inherits Rectangle {
+    in property <string> title;
+    in property <length> content_height;
+
+    callback back_clicked();
+
+    public function reveal(top: length, height: length) {
+        view.reveal(top, height);
+    }
+
+    background: Theme.bg;
+
+    TextLine {
+        x: Theme.u(28);
+        y: Theme.u(24);
+        height: Theme.u(28);
+        text: root.title;
+        font-size: Theme.font_number;
+        font-weight: 600;
+    }
+
+    AppButton {
+        x: parent.width - Theme.u(28) - self.width;
+        y: Theme.u(20);
+        width: self.label_width + Theme.u(30);
+        height: Theme.u(36);
+        text: "Back to settings";
+        font_weight: 500;
+        strong: true;
+        clicked => {
+            root.back_clicked();
+        }
+    }
+
+    view := Scroller {
+        x: 0px;
+        y: Theme.u(64);
+        width: parent.width;
+        height: parent.height - self.y;
+        content_height: root.content_height;
+
+        @children
+    }
+}
+
+component TopicEntry inherits Rectangle {
+    in property <HelpTopic> topic;
+
+    callback link_clicked();
+    callback link_tabbed_to();
+
+    height: Theme.u(22) + text.preferred-height + (root.topic.link == "" ? 0px : Theme.u(20));
+
+    TextLine {
+        x: 0px;
+        y: 0px;
+        height: Theme.u(20);
+        text: root.topic.title;
+        font-size: Theme.font_label;
+        font-weight: 600;
+    }
+
+    text := Text {
+        x: 0px;
+        y: Theme.u(22);
+        width: parent.width;
+        text: root.topic.text;
+        font-size: Theme.font_body;
+        line-height-factor: Theme.line_height(20, 14);
+        color: Theme.text_muted;
+        wrap: word-wrap;
+    }
+
+    if root.topic.link != "": ClickableLink {
+        x: 0px;
+        y: text.y + text.preferred-height;
+        text: root.topic.link;
+        clicked => {
+            root.link_clicked();
+        }
+        tabbed_to => {
+            root.link_tabbed_to();
+        }
+    }
+}
+
+export component HelpPane inherits HelpFrame {
+    in property <string> diagnostics_text;
+
+    callback device_help_clicked();
+    callback open_url(string);
+    callback diagnostics_requested();
+
+    private property <length> inner: self.width - Theme.u(56);
+    private property <int> columns: self.inner >= Theme.u(768) ? 2 : 1;
+    private property <length> column_width: self.columns == 2 ? (self.inner - Theme.u(48)) / 2 : self.inner;
+    private property <length> links_y: Theme.u(8) + topics_layout.preferred-height + Theme.u(20) + 1px + Theme.u(14);
+    private property <bool> copied: false;
+
+    // Read left to right, then down.
+    private property <[HelpTopic]> topics: [
+        {
+            title: "Voice threshold",
+            text: "Noise removal is always active. The threshold sets how sure Spectral must be that it hears a voice before it lets sound through at full volume. Raise it if other sounds still get through. Lower it if your words get cut off.",
+        },
+        {
+            title: "Microphone",
+            text: "The real microphone Spectral cleans up.",
+            link: "Mine isn't listed",
+        },
+        {
+            title: "Virtual mic name",
+            text: "The name to look for in your browser, chat client or OBS. Up to 20 letters, digits, - and _.",
+        },
+        {
+            title: "System default mic",
+            text: "Apps that follow the system's default microphone use the virtual mic.",
+        },
+        {
+            title: "Rumble filter",
+            text: "Cuts desk thumps and low hum.",
+        },
+        {
+            title: "Auto level",
+            text: "Keeps your voice at a steady volume when you move closer or further away.",
+        },
+        {
+            title: "Applying changes",
+            text: "While the virtual mic is on, changes wait until you apply them. Applying restarts it and briefly interrupts any app using it.",
+        },
+        {
+            title: "Voice test",
+            text: "Records one sample of up to 15 seconds. Play the original and the filtered version to hear what your settings do.",
+        },
+    ];
+
+    title: "Help";
+    content_height: self.links_y + Theme.u(20 + 24);
+
+    topics_layout := VerticalLayout {
+        x: Theme.u(28);
+        y: Theme.u(8);
+        width: root.inner;
+        height: self.preferred-height;
+        spacing: Theme.u(14);
+
+        for row in root.topics.length / root.columns: row_layout := HorizontalLayout {
+            spacing: Theme.u(48);
+
+            for column in root.columns: VerticalLayout {
+                alignment: start;
+
+                TopicEntry {
+                    width: root.column_width;
+                    topic: root.topics[row * root.columns + column];
+                    link_clicked => {
+                        root.device_help_clicked();
+                    }
+                    link_tabbed_to => {
+                        root.reveal(topics_layout.y + row_layout.y, self.height);
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: Theme.u(28);
+        y: root.links_y - Theme.u(14) - 1px;
+        width: root.inner;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    source_link := ClickableLink {
+        x: Theme.u(28);
+        y: root.links_y;
+        text: "Source code";
+        clicked => {
+            root.open_url("https://github.com/mmclinton/spectral");
+        }
+        tabbed_to => {
+            root.reveal(self.y, Theme.u(20 + 24));
+        }
+    }
+
+    license_link := ClickableLink {
+        x: source_link.x + source_link.width + Theme.u(24);
+        y: root.links_y;
+        text: "License";
+        clicked => {
+            root.open_url("https://github.com/mmclinton/spectral/blob/main/LICENSE");
+        }
+        tabbed_to => {
+            root.reveal(self.y, Theme.u(20 + 24));
+        }
+    }
+
+    // The error panel offers the same text, but only until it is dismissed.
+    ClickableLink {
+        x: license_link.x + license_link.width + Theme.u(24);
+        y: root.links_y;
+        text: root.copied ? "Copied" : "Copy diagnostic text";
+        clicked => {
+            root.diagnostics_requested();
+            clipboard.select-all();
+            clipboard.copy();
+            root.copied = true;
+        }
+        tabbed_to => {
+            root.reveal(self.y, Theme.u(20 + 24));
+        }
+    }
+
+    Timer {
+        interval: 2s;
+        running: root.copied;
+        triggered => {
+            root.copied = false;
+        }
+    }
+
+    // Slint reaches the clipboard only through a TextInput.
+    clipboard := TextInput {
+        visible: false;
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        text: root.diagnostics_text;
+        read-only: true;
+        single-line: false;
+    }
+}

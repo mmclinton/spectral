@@ -12,7 +12,7 @@ use spectral_lib::platform::ipc::{
     DaemonClient, DaemonCommand, DaemonResponse, DaemonState, daemon_log_path,
 };
 use spectral_lib::platform::persistence;
-use spectral_lib::state::{AudioDevice, Status, is_valid_mic_name};
+use spectral_lib::state::{AudioDevice, MIC_NAME_MAX_LEN, Status, is_valid_mic_name};
 
 use slint::Model;
 use slint::ModelRc;
@@ -64,21 +64,16 @@ fn device_list_model(devices: &[AudioDevice]) -> ModelRc<InputDevice> {
 
 fn update_ui_status(ui_weak: &Weak<MainWindow>, status: Status) {
     if let Some(ui) = ui_weak.upgrade() {
-        // Nothing produces Pending; should it ever arrive, the mic is still
-        // running, so the pill says Active and the footer chips carry any
-        // staged edits. The pill color follows mic_enabled in the .slint
-        // layer.
-        let (status_text, mic_enabled) = match status {
-            Status::Active | Status::Pending => ("Active", true),
-            Status::Inactive => ("Inactive", false),
-        };
-        ui.set_status_text(status_text.into());
-        ui.set_mic_enabled(mic_enabled);
+        ui.set_mic_enabled(match status {
+            // Nothing produces Pending; should it ever arrive, the mic is
+            // still running, and the footer lists any staged edits.
+            Status::Active | Status::Pending => true,
+            Status::Inactive => false,
+        });
     }
 }
 
 const DAEMON_UNREACHABLE: &str = "Cannot reach the daemon — restart Spectral to relaunch it";
-const DEVICE_RECONNECTING: &str = "Input device disconnected — waiting for it to return";
 
 fn show_error(ui_weak: &Weak<MainWindow>, msg: &str) {
     if let Some(ui) = ui_weak.upgrade() {
@@ -86,8 +81,43 @@ fn show_error(ui_weak: &Weak<MainWindow>, msg: &str) {
     }
 }
 
+/// [`show_error`] for something the user just tried. It shows even when the
+/// same message was dismissed before: that dismissal was for another try.
+fn report_failure(ui_weak: &Weak<MainWindow>, msg: &str) {
+    if let Some(ui) = ui_weak.upgrade() {
+        forget_dismissal(&ui, msg);
+    }
+    show_error(ui_weak, msg);
+}
+
 fn clear_error(ui_weak: &Weak<MainWindow>) {
     show_error(ui_weak, "");
+}
+
+/// Take back a message whose cause is over. Only that exact text comes off
+/// the line: a message that has replaced it since is not the caller's to
+/// retract. A dismissal goes with it, so that the same error shows again if
+/// it comes back.
+fn withdraw_error(ui: &MainWindow, msg: &str) {
+    if ui.get_error_text() == msg {
+        ui.set_error_text(SharedString::new());
+    }
+    forget_dismissal(ui, msg);
+}
+
+fn forget_dismissal(ui: &MainWindow, msg: &str) {
+    if ui.get_dismissed_error() == msg {
+        ui.set_dismissed_error(SharedString::new());
+    }
+}
+
+/// Start over after the mic was turned on or off. The daemon drops its last
+/// error at that point, so a dismissed one is a new error if it returns.
+fn reset_errors(ui_weak: &Weak<MainWindow>) {
+    clear_error(ui_weak);
+    if let Some(ui) = ui_weak.upgrade() {
+        ui.set_dismissed_error(SharedString::new());
+    }
 }
 
 /// Whether a poll tick should push the daemon's `last_error` onto the
@@ -97,33 +127,19 @@ fn clear_error(ui_weak: &Weak<MainWindow>) {
 /// successful enable, disable or voice-test start, while any local
 /// `clear_error` (a device refresh, a successful voice-test command, a
 /// no-op Apply) blanks the line without touching the cache. Keyed on
-/// change alone, such a clear would retire a still-standing error for
-/// good, taking the app-bar chip with it, and the chip is the only route
-/// to the diagnostics dump.
+/// change alone, such a clear would retire a still-standing error for good.
 ///
 /// So an empty line also re-shows: it means "nothing displayed", not
-/// "already displayed". That keeps the property the change test exists for
-/// — a fresher local message is non-empty, so a sticky daemon error cannot
-/// stomp it on the next tick.
+/// "already displayed", which is why dismissing an error leaves the line
+/// alone. That keeps the property the change test exists for: a fresher
+/// local message is non-empty, so a sticky daemon error cannot stomp it on
+/// the next tick.
 fn should_reconcile_daemon_error(
     daemon_error: Option<&str>,
     cached: Option<&str>,
     line_is_empty: bool,
 ) -> bool {
     daemon_error != cached || (line_is_empty && daemon_error.is_some())
-}
-
-/// Whether a daemon error that has since resolved should come off the
-/// window's error line. Another client's Enable or Disable resets the
-/// daemon's `last_error`, and without this the line would go on showing it
-/// beside an Active pill. Only the exact cached text is withdrawn: a local
-/// message that has replaced it since is not the daemon's to retract.
-fn should_withdraw_daemon_error(
-    daemon_error: Option<&str>,
-    cached: Option<&str>,
-    line: &str,
-) -> bool {
-    daemon_error.is_none() && cached == Some(line)
 }
 
 /// Send a command whose only interesting outcome is success or an error
@@ -139,23 +155,23 @@ fn send_simple_command(ui_weak: &Weak<MainWindow>, command: DaemonCommand, actio
             }
             Ok(DaemonResponse::Error(e)) => {
                 eprintln!("Failed to {action}: {e}");
-                show_error(ui_weak, &e);
+                report_failure(ui_weak, &e);
                 false
             }
             Ok(DaemonResponse::State(_)) => {
                 eprintln!("Unexpected response from daemon");
-                show_error(ui_weak, "Unexpected response from daemon");
+                report_failure(ui_weak, "Unexpected response from daemon");
                 false
             }
             Err(e) => {
                 eprintln!("Failed to {action}: {e}");
-                show_error(ui_weak, DAEMON_UNREACHABLE);
+                report_failure(ui_weak, DAEMON_UNREACHABLE);
                 false
             }
         },
         Err(e) => {
             eprintln!("Failed to connect to daemon: {e}");
-            show_error(ui_weak, DAEMON_UNREACHABLE);
+            report_failure(ui_weak, DAEMON_UNREACHABLE);
             false
         }
     }
@@ -267,14 +283,37 @@ fn reresolve_selection(old: &[AudioDevice], old_idx: i32, new: &[AudioDevice]) -
 }
 
 /// The last settings the daemon acknowledged; staged UI edits are compared
-/// against these to drive the footer's unsaved-changes chips.
+/// against these to drive the footer's list of unsaved changes.
 struct AppliedSettings {
     device_node_name: std::cell::RefCell<Option<String>>,
+    /// The applied device as it was last listed, because it is off the list
+    /// for as long as it is unplugged.
+    known_device: std::cell::RefCell<Option<AudioDevice>>,
     threshold: std::cell::Cell<i32>,
     mic_name: std::cell::RefCell<String>,
     rumble_filter: std::cell::Cell<bool>,
     auto_level: std::cell::Cell<bool>,
     system_default: std::cell::Cell<bool>,
+}
+
+impl AppliedSettings {
+    /// What to call the applied device: the name it is listed under, or the
+    /// `node.name` for one that has not been listed since the launch.
+    fn device_name(&self, devices: &[AudioDevice]) -> String {
+        let node_name = self.device_node_name.borrow();
+        let Some(node_name) = node_name.as_deref() else {
+            return String::new();
+        };
+        let mut known = self.known_device.borrow_mut();
+        if let Some(listed) = devices.iter().find(|d| d.node_name == node_name) {
+            *known = Some(listed.clone());
+        }
+        known
+            .as_ref()
+            .filter(|d| d.node_name == node_name)
+            .map_or(node_name, |d| &d.name)
+            .to_string()
+    }
 }
 
 /// Snapshot of the staged control values, read from the UI properties, which
@@ -326,7 +365,7 @@ fn selection_unless_edited(
 /// Bring the window in step with the settings the daemon reports: `applied`
 /// takes all of them, and so does every control without a pending edit.
 /// Enable sends every control, so one left on an old value would overwrite
-/// a setting the user never touched here, and with the mic off no chip
+/// a setting the user never touched here, and with the mic off nothing
 /// would warn of it.
 fn follow_daemon(
     ui: &MainWindow,
@@ -378,58 +417,92 @@ fn follow_daemon(
     ));
 }
 
-/// Chip labels for every staged setting that diverges from the applied ones,
-/// in the footer's canonical order. Empty means everything matches.
-fn changed_settings(
-    staged: &StagedSettings,
-    devices: &[AudioDevice],
-    applied: &AppliedSettings,
-) -> Vec<&'static str> {
-    let mut changed = Vec::new();
-    if staged.threshold != applied.threshold.get() {
-        changed.push("threshold");
-    }
-    if staged.rumble_filter != applied.rumble_filter.get() {
-        changed.push("rumble filter");
-    }
-    if staged.mic_name.as_str() != applied.mic_name.borrow().as_str() {
-        changed.push("mic name");
-    }
-    if picked_device(staged.device_index, devices, &applied.device_node_name).is_some() {
-        changed.push("input source");
-    }
-    if staged.auto_level != applied.auto_level.get() {
-        changed.push("auto level");
-    }
-    if staged.system_default != applied.system_default.get() {
-        changed.push("system default");
-    }
-    changed
+/// The applied value of every setting whose staged one differs, worded as
+/// the window shows it, and `None` for the rest.
+#[derive(Debug, Default, PartialEq)]
+struct ChangedSettings {
+    input: Option<String>,
+    threshold: Option<String>,
+    mic_name: Option<String>,
+    system_default: Option<String>,
+    rumble_filter: Option<String>,
+    auto_level: Option<String>,
 }
 
-/// Recompute the staged-vs-applied diff, publish the footer's chip list, and
-/// report whether everything matches. The chips and the no-op Apply guard
-/// both come from this one evaluation so they cannot disagree.
+impl ChangedSettings {
+    fn between(
+        staged: &StagedSettings,
+        devices: &[AudioDevice],
+        applied: &AppliedSettings,
+    ) -> Self {
+        let switch = |staged: bool, applied: bool| {
+            (staged != applied).then(|| if applied { "on" } else { "off" }.to_string())
+        };
+        let threshold = applied.threshold.get();
+        let mic_name = applied.mic_name.borrow();
+        Self {
+            input: picked_device(staged.device_index, devices, &applied.device_node_name)
+                .map(|_| applied.device_name(devices)),
+            threshold: (staged.threshold != threshold).then(|| threshold.to_string()),
+            mic_name: (staged.mic_name.as_str() != mic_name.as_str()).then(|| mic_name.clone()),
+            system_default: switch(staged.system_default, applied.system_default.get()),
+            rumble_filter: switch(staged.rumble_filter, applied.rumble_filter.get()),
+            auto_level: switch(staged.auto_level, applied.auto_level.get()),
+        }
+    }
+
+    /// The footer's names for them, in the order the controls have on
+    /// screen. Short enough for all six to fit the narrowest window.
+    fn labels(&self) -> Vec<&'static str> {
+        [
+            ("Microphone", &self.input),
+            ("Threshold", &self.threshold),
+            ("Name", &self.mic_name),
+            ("Default", &self.system_default),
+            ("Rumble", &self.rumble_filter),
+            ("Auto level", &self.auto_level),
+        ]
+        .into_iter()
+        .filter_map(|(label, was)| was.as_ref().map(|_| label))
+        .collect()
+    }
+}
+
+/// Publish what the daemon runs and how the staged settings differ from it,
+/// and report whether everything matches. The footer's list, the marker at
+/// each control and the no-op Apply guard all come from this one evaluation,
+/// so they cannot disagree.
 fn refresh_unsaved_changes(
     ui: &MainWindow,
     devices: &[AudioDevice],
     applied: &AppliedSettings,
 ) -> bool {
-    let changes = changed_settings(&StagedSettings::read_from(ui), devices, applied);
-    let all_match = changes.is_empty();
+    ui.set_live_input_name(applied.device_name(devices).into());
+    ui.set_live_mic_name(applied.mic_name.borrow().as_str().into());
+
+    let changed = ChangedSettings::between(&StagedSettings::read_from(ui), devices, applied);
+    let was = |value: &Option<String>| SharedString::from(value.as_deref().unwrap_or_default());
+    ui.set_was_input(was(&changed.input));
+    ui.set_was_threshold(was(&changed.threshold));
+    ui.set_was_mic_name(was(&changed.mic_name));
+    ui.set_was_system_default(was(&changed.system_default));
+    ui.set_was_rumble_filter(was(&changed.rumble_filter));
+    ui.set_was_auto_level(was(&changed.auto_level));
+
+    let labels = changed.labels();
     // A threshold drag re-enters here on every integer step; republishing an
-    // identical list would rebuild the footer's chip row mid-drag for nothing.
+    // identical list would rebuild the footer's row mid-drag for nothing.
     let current = ui.get_unsaved_changes();
-    let unchanged = current.row_count() == changes.len()
+    let unchanged = current.row_count() == labels.len()
         && current
             .iter()
-            .zip(&changes)
+            .zip(&labels)
             .all(|(row, label)| row.as_str() == *label);
     if !unchanged {
-        let labels: Vec<SharedString> = changes.into_iter().map(SharedString::from).collect();
-        ui.set_unsaved_changes(ModelRc::new(Rc::new(VecModel::from(labels))));
+        let rows: Vec<SharedString> = labels.into_iter().map(SharedString::from).collect();
+        ui.set_unsaved_changes(ModelRc::new(Rc::new(VecModel::from(rows))));
     }
-    all_match
+    changed == ChangedSettings::default()
 }
 
 fn main() -> std::process::ExitCode {
@@ -513,7 +586,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     let ui_weak = ui.as_weak();
 
     // Same keep-the-window-open rationale as the daemon fallback above: an
-    // empty list renders the source panel's own empty state, whose Retry
+    // empty list renders the source panel's own empty state, whose Refresh
     // button re-enumerates, so the failure is recoverable in-window.
     let (input_devices, device_error) = match audio_devices::get_input_devices() {
         Ok(devices) => (devices, None),
@@ -532,6 +605,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
 
     ui.set_input_devices(device_list_model(&filtered_devices.borrow()));
 
+    ui.set_mic_name_max(MIC_NAME_MAX_LEN as i32);
     ui.set_mic_name_text(daemon_state.mic_name.clone().into());
     ui.set_slider_value(daemon_state.threshold);
     ui.set_rumble_filter(daemon_state.rumble_filter);
@@ -547,6 +621,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
 
     let applied = Rc::new(AppliedSettings {
         device_node_name: std::cell::RefCell::new(daemon_state.device_node_name.clone()),
+        known_device: std::cell::RefCell::new(None),
         threshold: std::cell::Cell::new(daemon_state.threshold),
         mic_name: std::cell::RefCell::new(daemon_state.mic_name.clone()),
         rumble_filter: std::cell::Cell::new(daemon_state.rumble_filter),
@@ -560,9 +635,10 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     // cache there re-arms the display for a failure that recurs with the
     // identical message within one poll tick.
     let last_daemon_error = Rc::new(std::cell::RefCell::new(None::<String>));
-    // Whether the error line currently carries the reconnect notice, so it
-    // can be withdrawn without disturbing a daemon error underneath it.
-    let showing_reconnect = Rc::new(std::cell::Cell::new(false));
+    // What the poll put on the error line because no daemon answered, to be
+    // withdrawn once one does. The same failure met by something the user
+    // tried is not the poll's to withdraw: it says why that did not work.
+    let unreachable_notice = Rc::new(std::cell::RefCell::new(None::<String>));
     // The newest snapshot the poll has seen, for the diagnostics dump. A
     // launch failure fabricates a defaults-only DaemonState upstream to keep
     // the window open; seeding the cache with that would report invented
@@ -648,17 +724,6 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    ui.on_rename_clicked({
-        let ui_weak = ui_weak.clone();
-        let devices = filtered_devices.clone();
-        let applied = applied.clone();
-        move |_new_name| {
-            if let Some(ui) = ui_weak.upgrade() {
-                refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
-            }
-        }
-    });
-
     ui.on_reset_clicked({
         let ui_weak = ui_weak.clone();
         let devices = filtered_devices.clone();
@@ -694,7 +759,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                 let mic_name = ui.get_mic_name_text().to_string();
                 if mic_name.is_empty() {
                     eprintln!("Cannot enable: mic name is empty");
-                    show_error(&ui_weak, "Cannot enable: the mic name is empty");
+                    report_failure(&ui_weak, "Cannot turn on: the virtual mic name is empty");
                     return;
                 }
 
@@ -702,8 +767,8 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                 // mic node daemon-side, interrupting whoever captures from
                 // it — skip the round trip when the daemon already runs
                 // exactly these settings. The guard must share
-                // refresh_unsaved_changes with the footer so "no-op" and
-                // "No unsaved changes" can never disagree. Inactive falls
+                // refresh_unsaved_changes with the footer so "no-op" and an
+                // empty list of changes can never disagree. Inactive falls
                 // through: matching settings still need the mic started
                 // (and Disable→Enable remains the restart path).
                 if current_status.get() == Status::Active
@@ -739,35 +804,35 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                                     current_status.set(Status::Active);
                                     update_ui_status(&ui_weak, Status::Active);
                                     refresh_unsaved_changes(&ui, &devices, &applied);
-                                    clear_error(&ui_weak);
+                                    reset_errors(&ui_weak);
                                 }
                                 Ok(DaemonResponse::Error(e)) => {
                                     eprintln!("Failed to enable: {e}");
                                     current_status.set(Status::Inactive);
                                     update_ui_status(&ui_weak, Status::Inactive);
-                                    show_error(&ui_weak, &e);
+                                    report_failure(&ui_weak, &e);
                                 }
                                 Ok(DaemonResponse::State(_)) => {
                                     current_status.set(Status::Inactive);
                                     update_ui_status(&ui_weak, Status::Inactive);
-                                    show_error(&ui_weak, "Unexpected response from daemon");
+                                    report_failure(&ui_weak, "Unexpected response from daemon");
                                 }
                                 Err(e) => {
                                     eprintln!("Failed to enable: {e}");
                                     current_status.set(Status::Inactive);
                                     update_ui_status(&ui_weak, Status::Inactive);
-                                    show_error(&ui_weak, DAEMON_UNREACHABLE);
+                                    report_failure(&ui_weak, DAEMON_UNREACHABLE);
                                 }
                             }
                         }
                         Err(e) => {
                             eprintln!("Failed to connect to daemon: {e}");
-                            show_error(&ui_weak, DAEMON_UNREACHABLE);
+                            report_failure(&ui_weak, DAEMON_UNREACHABLE);
                         }
                     }
                 } else {
                     eprintln!("Cannot enable: no input source selected");
-                    show_error(&ui_weak, "Cannot enable: no input source is selected");
+                    report_failure(&ui_weak, "Cannot turn on: no microphone is selected");
                 }
             }
         }
@@ -784,7 +849,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         *last_daemon_error.borrow_mut() = None;
                         current_status.set(Status::Inactive);
                         update_ui_status(&ui_weak, Status::Inactive);
-                        clear_error(&ui_weak);
+                        reset_errors(&ui_weak);
                     }
                     Ok(DaemonResponse::Error(e)) => {
                         // The daemon stops the pipeline even when source
@@ -792,19 +857,19 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         eprintln!("Failed to disable cleanly: {e}");
                         current_status.set(Status::Inactive);
                         update_ui_status(&ui_weak, Status::Inactive);
-                        show_error(&ui_weak, &e);
+                        report_failure(&ui_weak, &e);
                     }
                     Ok(DaemonResponse::State(_)) => {
-                        show_error(&ui_weak, "Unexpected response from daemon");
+                        report_failure(&ui_weak, "Unexpected response from daemon");
                     }
                     Err(e) => {
                         eprintln!("Failed to disable: {e}");
-                        show_error(&ui_weak, DAEMON_UNREACHABLE);
+                        report_failure(&ui_weak, DAEMON_UNREACHABLE);
                     }
                 },
                 Err(e) => {
                     eprintln!("Failed to connect to daemon: {e}");
-                    show_error(&ui_weak, DAEMON_UNREACHABLE);
+                    report_failure(&ui_weak, DAEMON_UNREACHABLE);
                 }
             }
         }
@@ -819,7 +884,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
             if is_valid_mic_name_input(&text) {
                 *last_valid.borrow_mut() = text.to_string();
                 // The text field is the staged name — Enable sends it as
-                // typed — so every keystroke must update the chips like any
+                // typed — so every keystroke must update the list like any
                 // other control edit.
                 if let Some(ui) = ui_weak.upgrade() {
                     refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
@@ -868,13 +933,13 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         // The refreshed list can move or drop the applied
                         // device, and a Rust-side selection set fires no
                         // change callback — recompute the diff here or the
-                        // chips go stale.
+                        // footer goes stale.
                         refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
                         clear_error(&ui_weak);
                     }
                     Err(e) => {
                         eprintln!("Failed to refresh devices: {e}");
-                        show_error(&ui_weak, &format!("Failed to refresh devices: {e}"));
+                        report_failure(&ui_weak, &format!("Failed to refresh devices: {e}"));
                     }
                 }
             }
@@ -901,7 +966,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    // The voice-test card flips its is_recording/is_playing properties before
+    // The voice test flips its is_recording/is_playing properties before
     // these callbacks run, so a refused or undeliverable command must roll
     // the optimistic state back; the stop commands have nothing to roll back
     // (their flags are already false, and the poll reconciles the daemon).
@@ -967,15 +1032,17 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         let last_daemon_error = last_daemon_error.clone();
         let last_daemon_state = last_daemon_state.clone();
         let last_valid = last_valid_mic_name.clone();
-        let showing_reconnect = showing_reconnect.clone();
+        let unreachable_notice = unreachable_notice.clone();
         let launch_failure = launch_failure.clone();
         move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            let unreachable = || {
-                launch_failure
+            let show_unreachable = || {
+                let msg = launch_failure
                     .borrow()
                     .clone()
-                    .unwrap_or_else(|| DAEMON_UNREACHABLE.to_string())
+                    .unwrap_or_else(|| DAEMON_UNREACHABLE.to_string());
+                show_error(&ui_weak, &msg);
+                *unreachable_notice.borrow_mut() = Some(msg);
             };
             match DaemonClient::connect() {
                 Ok(mut c) => match c.send_command(DaemonCommand::GetState) {
@@ -984,10 +1051,15 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         // must leave the last known good snapshot standing,
                         // since that is the one worth reporting.
                         *last_daemon_state.borrow_mut() = Some(state.clone());
-                        launch_failure.borrow_mut().take();
+                        for msg in [launch_failure.take(), unreachable_notice.take()]
+                            .into_iter()
+                            .flatten()
+                        {
+                            withdraw_error(&ui, &msg);
+                        }
 
-                        // The card drives its own recording display and
-                        // counts itself down, so a capture the daemon has
+                        // The window drives its own recording display and
+                        // counts the seconds itself, so a capture the daemon has
                         // already reaped — an unplugged device mid-test —
                         // would otherwise keep animating to the end.
                         ui.set_is_recording(state.is_recording);
@@ -1012,45 +1084,29 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                             last_daemon_error.borrow().as_deref(),
                             ui.get_error_text().is_empty(),
                         ) {
-                            if let Some(msg) = &state.last_error {
-                                show_error(&ui_weak, msg);
-                            } else if should_withdraw_daemon_error(
-                                state.last_error.as_deref(),
-                                last_daemon_error.borrow().as_deref(),
-                                &ui.get_error_text(),
-                            ) {
-                                clear_error(&ui_weak);
+                            let cached = last_daemon_error.replace(state.last_error.clone());
+                            if let Some(msg) = state.last_error {
+                                show_error(&ui_weak, &msg);
+                            } else if let Some(resolved) = cached {
+                                // Another client's Enable or Disable resets
+                                // it too, and the window would go on showing
+                                // it beside a running mic.
+                                withdraw_error(&ui, &resolved);
                             }
-                            *last_daemon_error.borrow_mut() = state.last_error;
                         }
 
-                        // The reconnect window is a live condition, not a
-                        // sticky daemon error: it is re-derived every tick
-                        // and withdrawn the moment the capture stream is
-                        // back. last_error cannot express that: only a
-                        // later enable, disable or voice-test start clears
-                        // it. It overlays the line so the user sees why the
-                        // mic is silent right now.
                         ui.set_reconnecting(state.capture_detached);
-                        if state.capture_detached {
-                            show_error(&ui_weak, DEVICE_RECONNECTING);
-                            showing_reconnect.set(true);
-                        } else if showing_reconnect.replace(false)
-                            && ui.get_error_text() == DEVICE_RECONNECTING
-                        {
-                            clear_error(&ui_weak);
-                        }
                     }
                     Ok(_) => {
                         show_error(&ui_weak, "Unexpected response from daemon");
                         // No snapshot means no evidence the window is still
-                        // open, and the pill would otherwise stay latched on
+                        // open, and the header would otherwise stay latched on
                         // Reconnecting under an unrelated message.
                         ui.set_reconnecting(false);
                         ui.set_is_recording(false);
                     }
                     Err(_) => {
-                        show_error(&ui_weak, &unreachable());
+                        show_unreachable();
                         // An unreachable daemon is not playing anything; a
                         // stale true here would also pin the poll timer at
                         // its 250 ms playback interval.
@@ -1062,10 +1118,8 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                 },
                 Err(_) => {
                     // Daemon gone means the pipeline is gone too: force the
-                    // display to Inactive so the controls offer Enable. If the
-                    // daemon somehow returns on its own the message lingers —
-                    // accepted, nothing auto-restarts it.
-                    show_error(&ui_weak, &unreachable());
+                    // display to Inactive so the header offers to turn it on.
+                    show_unreachable();
                     ui.set_is_playing_original(false);
                     ui.set_is_playing_filtered(false);
                     ui.set_reconnecting(false);
@@ -1079,7 +1133,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    ui.on_error_chip_clicked({
+    ui.on_diagnostics_requested({
         let ui_weak = ui_weak.clone();
         let devices = filtered_devices.clone();
         let last_daemon_state = last_daemon_state.clone();
@@ -1088,10 +1142,11 @@ fn run_app() -> Result<(), Box<dyn Error>> {
             // An empty FLATPAK_ID is no id at all, and the dump would go on
             // to print a `flatpak run` line with nothing to run.
             let flatpak_app_id = std::env::var("FLATPAK_ID").ok().filter(|id| !id.is_empty());
-            // Snapshotted per open rather than bound: the dump is what was
-            // true when the user went looking, and reopening refreshes it.
+            // Snapshotted per request rather than bound: the dump is what was
+            // true when the error came up, or when the user copied it.
             ui.set_diagnostics_text(
                 diagnostics::build_diagnostics(
+                    &ui.get_error_text(),
                     last_daemon_state.borrow().as_ref(),
                     &devices.borrow(),
                     daemon_log_path().ok().as_deref(),
@@ -1100,7 +1155,6 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                 )
                 .into(),
             );
-            ui.set_show_error_popup(true);
         }
     });
 
@@ -1116,7 +1170,6 @@ fn run_app() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use spectral_lib::state::MIC_NAME_MAX_LEN;
 
     fn device(id: u32, name: &str) -> AudioDevice {
         AudioDevice {
@@ -1153,6 +1206,7 @@ mod tests {
     ) -> AppliedSettings {
         AppliedSettings {
             device_node_name: std::cell::RefCell::new(device_node_name.map(str::to_string)),
+            known_device: std::cell::RefCell::new(None),
             threshold: std::cell::Cell::new(threshold),
             mic_name: std::cell::RefCell::new(mic_name.to_string()),
             rumble_filter: std::cell::Cell::new(rumble_filter),
@@ -1246,38 +1300,84 @@ mod tests {
     }
 
     #[test]
-    fn no_chips_when_staged_settings_match_applied() {
+    fn matching_settings_are_no_changes() {
         let devices = [device(10, "A")];
-        let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, false);
-        let staged = staged(0, 50, "Spectral-Mic", false, false);
-        assert!(changed_settings(&staged, &devices, &applied).is_empty());
+        let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, true);
+        let staged = staged(0, 50, "Spectral-Mic", false, true);
+        assert_eq!(
+            ChangedSettings::between(&staged, &devices, &applied),
+            ChangedSettings::default()
+        );
     }
 
     #[test]
-    fn each_divergent_setting_yields_its_chip_label() {
+    fn each_changed_setting_yields_its_label_and_the_applied_value() {
         let devices = [device(10, "A"), device(20, "B")];
-        let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, false);
+        let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, true);
+        let unchanged = || staged(0, 50, "Spectral-Mic", false, true);
+        let was = |value: &str| Some(value.to_string());
         let cases = [
-            (staged(0, 80, "Spectral-Mic", false, false), "threshold"),
-            (staged(0, 50, "Spectral-Mic", true, false), "rumble filter"),
-            (staged(0, 50, "Denoised", false, false), "mic name"),
-            (staged(1, 50, "Spectral-Mic", false, false), "input source"),
-            (staged(0, 50, "Spectral-Mic", false, true), "auto level"),
+            (
+                staged(1, 50, "Spectral-Mic", false, true),
+                "Microphone",
+                ChangedSettings {
+                    input: was("A"),
+                    ..Default::default()
+                },
+            ),
+            (
+                staged(0, 80, "Spectral-Mic", false, true),
+                "Threshold",
+                ChangedSettings {
+                    threshold: was("50"),
+                    ..Default::default()
+                },
+            ),
+            (
+                staged(0, 50, "Denoised", false, true),
+                "Name",
+                ChangedSettings {
+                    mic_name: was("Spectral-Mic"),
+                    ..Default::default()
+                },
+            ),
             (
                 StagedSettings {
                     system_default: true,
-                    ..staged(0, 50, "Spectral-Mic", false, false)
+                    ..unchanged()
                 },
-                "system default",
+                "Default",
+                ChangedSettings {
+                    system_default: was("off"),
+                    ..Default::default()
+                },
+            ),
+            (
+                staged(0, 50, "Spectral-Mic", true, true),
+                "Rumble",
+                ChangedSettings {
+                    rumble_filter: was("off"),
+                    ..Default::default()
+                },
+            ),
+            (
+                staged(0, 50, "Spectral-Mic", false, false),
+                "Auto level",
+                ChangedSettings {
+                    auto_level: was("on"),
+                    ..Default::default()
+                },
             ),
         ];
-        for (staged, expected) in cases {
-            assert_eq!(changed_settings(&staged, &devices, &applied), [expected]);
+        for (staged, label, expected) in cases {
+            let changed = ChangedSettings::between(&staged, &devices, &applied);
+            assert_eq!(changed.labels(), [label]);
+            assert_eq!(changed, expected);
         }
     }
 
     #[test]
-    fn chip_labels_follow_the_footer_canonical_order() {
+    fn the_labels_follow_the_order_of_the_controls_on_screen() {
         let devices = [device(10, "A"), device(20, "B")];
         let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, false);
         let staged = StagedSettings {
@@ -1285,20 +1385,46 @@ mod tests {
             ..staged(1, 80, "Denoised", true, true)
         };
         assert_eq!(
-            changed_settings(&staged, &devices, &applied),
+            ChangedSettings::between(&staged, &devices, &applied).labels(),
             [
-                "threshold",
-                "rumble filter",
-                "mic name",
-                "input source",
-                "auto level",
-                "system default"
+                "Microphone",
+                "Threshold",
+                "Name",
+                "Default",
+                "Rumble",
+                "Auto level"
             ]
         );
     }
 
+    /// The window names the running device while it is unplugged, which is
+    /// exactly when the list no longer has it.
     #[test]
-    fn the_input_source_chip_follows_the_device_name_not_the_index() {
+    fn the_applied_device_keeps_its_name_after_it_leaves_the_list() {
+        let listed = [device(10, "Yeti"), device(20, "Webcam")];
+        let without = [device(20, "Webcam")];
+        let applied = applied(Some("node.Yeti"), 50, "Spectral-Mic", false, false);
+
+        assert_eq!(
+            applied.device_name(&without),
+            "node.Yeti",
+            "never listed: the node name is all there is"
+        );
+        assert_eq!(applied.device_name(&listed), "Yeti");
+        assert_eq!(applied.device_name(&without), "Yeti");
+
+        applied.device_node_name.replace(Some("node.Gone".into()));
+        assert_eq!(
+            applied.device_name(&without),
+            "node.Gone",
+            "another device does not inherit the name"
+        );
+        applied.device_node_name.replace(None);
+        assert_eq!(applied.device_name(&listed), "");
+    }
+
+    #[test]
+    fn a_changed_microphone_is_told_by_its_name_not_its_index() {
         // The list was reordered since Enable: the name at the staged index
         // is what decides, not the position.
         let reordered = [device(20, "B"), device(10, "A")];
@@ -1315,14 +1441,13 @@ mod tests {
             (9, &applied_none, false),
             (9, &applied_some, false),
         ];
-        for (idx, applied, expect_chip) in cases {
-            let changes = changed_settings(
+        for (idx, applied, is_change) in cases {
+            let changed = ChangedSettings::between(
                 &staged(idx, 50, "Spectral-Mic", false, false),
                 &reordered,
                 applied,
             );
-            let expected: &[&str] = if expect_chip { &["input source"] } else { &[] };
-            assert_eq!(changes, expected, "idx {idx}");
+            assert_eq!(changed.input.is_some(), is_change, "idx {idx}");
         }
     }
 
@@ -1482,27 +1607,6 @@ mod tests {
         assert!(should_reconcile_daemon_error(None, Some("stale"), false));
     }
 
-    #[test]
-    fn a_daemon_error_resolved_elsewhere_comes_off_the_line_only_if_still_shown() {
-        const DAEMON: &str = "Virtual mic stopped";
-        const LOCAL: &str = "Failed to play";
-        let cases = [
-            // (daemon now, cached, line, withdraw)
-            (None, Some(DAEMON), DAEMON, true),
-            (None, Some(DAEMON), LOCAL, false),
-            (None, Some(DAEMON), "", false),
-            (None, None, LOCAL, false),
-            (Some(DAEMON), Some(DAEMON), DAEMON, false),
-        ];
-        for (daemon, cached, line, withdraw) in cases {
-            assert_eq!(
-                should_withdraw_daemon_error(daemon, cached, line),
-                withdraw,
-                "daemon {daemon:?}, cached {cached:?}, line {line:?}"
-            );
-        }
-    }
-
     /// What the embedded faces owe the markup that asks for them.
     ///
     /// Neither half of the contract fails loudly on its own: a request Slint
@@ -1517,7 +1621,7 @@ mod tests {
         /// The family name `app-window.slint` sets as `default-font-family`.
         const FAMILY: &str = "Iosevka Aile";
 
-        const FACES: [(&str, &[u8]); 6] = [
+        const FACES: [(&str, &[u8]); 3] = [
             (
                 "Regular",
                 include_bytes!("../ui/fonts/IosevkaAile-Regular.ttf"),
@@ -1529,15 +1633,6 @@ mod tests {
             (
                 "SemiBold",
                 include_bytes!("../ui/fonts/IosevkaAile-SemiBold.ttf"),
-            ),
-            ("Bold", include_bytes!("../ui/fonts/IosevkaAile-Bold.ttf")),
-            (
-                "Italic",
-                include_bytes!("../ui/fonts/IosevkaAile-Italic.ttf"),
-            ),
-            (
-                "BoldItalic",
-                include_bytes!("../ui/fonts/IosevkaAile-BoldItalic.ttf"),
             ),
         ];
 
@@ -1566,34 +1661,27 @@ mod tests {
         }
 
         #[test]
-        fn every_weight_and_style_the_markup_asks_for_matches_a_face_exactly() {
+        fn every_weight_the_markup_asks_for_matches_a_face_exactly() {
             let mut collection = empty_collection();
             for (_, data) in FACES {
                 collection.register_fonts(Blob::from(data.to_vec()), None);
             }
             let family = collection.family_by_name(FAMILY).unwrap();
 
-            // Every combination the .slint files name: 400 as the window
-            // default, 500 on the selected device row, 600 on button labels,
-            // 700 on headings and links, and italic at 700 on the one
-            // italic link and at 400 on the device-help tip.
-            for (style, weight) in [
-                (FontStyle::Normal, 400.0),
-                (FontStyle::Normal, 500.0),
-                (FontStyle::Normal, 600.0),
-                (FontStyle::Normal, 700.0),
-                (FontStyle::Italic, 400.0),
-                (FontStyle::Italic, 700.0),
-            ] {
+            // Every weight the .slint files name: 400 as the window default,
+            // 500 on quiet buttons and file names, 600 on headings, labels
+            // and the other buttons.
+            for weight in [400.0, 500.0, 600.0] {
                 let matched = family
-                    .match_font(FontWidth::NORMAL, style, FontWeight::new(weight), false)
-                    .unwrap_or_else(|| panic!("no face answers {style:?} at {weight}"));
-                assert_eq!(matched.style(), style, "style asked for {style:?} {weight}");
-                assert_eq!(
-                    matched.weight().value(),
-                    weight,
-                    "weight asked for {style:?} {weight}"
-                );
+                    .match_font(
+                        FontWidth::NORMAL,
+                        FontStyle::Normal,
+                        FontWeight::new(weight),
+                        false,
+                    )
+                    .unwrap_or_else(|| panic!("no face answers {weight}"));
+                assert_eq!(matched.style(), FontStyle::Normal, "asked for {weight}");
+                assert_eq!(matched.weight().value(), weight, "asked for {weight}");
             }
         }
 
@@ -1630,6 +1718,300 @@ mod tests {
         }
     }
 
+    /// A window without a screen, for what only shows once Slint has laid
+    /// the markup out and run it.
+    mod offscreen {
+        use slint::platform::software_renderer::{
+            MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
+        };
+        use slint::platform::{PlatformError, PointerEventButton, WindowAdapter, WindowEvent};
+        use slint::{LogicalPosition, PhysicalSize, SharedString};
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        thread_local! {
+            static WINDOW: Rc<MinimalSoftwareWindow> =
+                MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+        }
+
+        struct OffscreenPlatform;
+
+        impl slint::platform::Platform for OffscreenPlatform {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+                Ok(WINDOW.with(|w| w.clone()))
+            }
+
+            fn duration_since_start(&self) -> Duration {
+                CLOCK.get()
+            }
+        }
+
+        /// The window the next component of this thread shows itself in.
+        pub fn window(width: u32, height: u32) -> Rc<MinimalSoftwareWindow> {
+            // Already set when another test on this thread installed it first.
+            slint::platform::set_platform(Box::new(OffscreenPlatform)).ok();
+            let window = WINDOW.with(|w| w.clone());
+            window.set_size(PhysicalSize::new(width, height));
+            window
+        }
+
+        /// Let `seconds` pass, firing the timers that come due on the way.
+        pub fn wait(seconds: u64) {
+            for _ in 0..seconds {
+                CLOCK.set(CLOCK.get() + Duration::from_secs(1));
+                slint::platform::update_timers_and_animations();
+            }
+        }
+
+        pub fn press(window: &MinimalSoftwareWindow, key: impl Into<SharedString>) {
+            let text = key.into();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+
+        pub fn click(window: &MinimalSoftwareWindow, x: f32, y: f32) {
+            let position = LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+
+        /// Do what one turn of the event loop would, and return the frame.
+        pub fn draw(window: &Rc<MinimalSoftwareWindow>) -> Vec<PremultipliedRgbaColor> {
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            let size = window.size();
+            let mut frame =
+                vec![PremultipliedRgbaColor::default(); (size.width * size.height) as usize];
+            window.draw_if_needed(|renderer| {
+                renderer.render(frame.as_mut_slice(), size.width as usize);
+            });
+            frame
+        }
+    }
+
+    /// The parts of the window's behavior that live between the markup and
+    /// this file, where neither side alone can be asked about them.
+    mod main_window {
+        use super::super::*;
+        use super::{applied, device, offscreen};
+        use slint::platform::Key;
+        use slint::platform::software_renderer::MinimalSoftwareWindow;
+        use std::cell::Cell;
+
+        const DAEMON: &str = "Virtual mic stopped";
+        const LOCAL: &str = "Failed to play";
+
+        fn open() -> (MainWindow, Rc<MinimalSoftwareWindow>) {
+            let window = offscreen::window(920, 760);
+            let ui = MainWindow::new().unwrap();
+            ui.show().unwrap();
+            (ui, window)
+        }
+
+        /// What the Dismiss link does.
+        fn dismiss(ui: &MainWindow) {
+            ui.set_dismissed_error(ui.get_error_text());
+        }
+
+        #[test]
+        fn a_dismissed_error_stays_away_while_the_poll_repeats_it() {
+            let (ui, _window) = open();
+            let ui_weak = ui.as_weak();
+            show_error(&ui_weak, DAEMON);
+            assert_eq!(ui.get_shown_error(), DAEMON);
+
+            dismiss(&ui);
+            show_error(&ui_weak, DAEMON);
+            assert_eq!(ui.get_shown_error(), "");
+            // A voice test that works blanks the line, and the next poll
+            // finds it empty and puts the standing error back.
+            clear_error(&ui_weak);
+            show_error(&ui_weak, DAEMON);
+            assert_eq!(ui.get_shown_error(), "");
+
+            show_error(&ui_weak, LOCAL);
+            assert_eq!(ui.get_shown_error(), LOCAL, "another error still shows");
+        }
+
+        #[test]
+        fn a_dismissed_error_shows_again_when_it_happens_again() {
+            let (ui, _window) = open();
+            let ui_weak = ui.as_weak();
+
+            report_failure(&ui_weak, LOCAL);
+            dismiss(&ui);
+            report_failure(&ui_weak, LOCAL);
+            assert_eq!(ui.get_shown_error(), LOCAL, "the user tried again");
+
+            dismiss(&ui);
+            withdraw_error(&ui, LOCAL);
+            show_error(&ui_weak, LOCAL);
+            assert_eq!(ui.get_shown_error(), LOCAL, "it had been resolved");
+
+            dismiss(&ui);
+            reset_errors(&ui_weak);
+            show_error(&ui_weak, LOCAL);
+            assert_eq!(ui.get_shown_error(), LOCAL, "the mic was restarted");
+        }
+
+        #[test]
+        fn withdrawing_an_error_leaves_a_message_that_replaced_it() {
+            let (ui, _window) = open();
+            for (line, left) in [(DAEMON, ""), (LOCAL, LOCAL), ("", "")] {
+                ui.set_error_text(line.into());
+                withdraw_error(&ui, DAEMON);
+                assert_eq!(ui.get_error_text(), left, "line {line:?}");
+            }
+        }
+
+        /// The panel is behind the help panes, and its text is only as fresh
+        /// as the last request for it. The first round is a launch failure,
+        /// which is on the line before the window has ever been drawn.
+        #[test]
+        fn an_error_closes_the_help_and_asks_for_its_diagnostics() {
+            let (ui, window) = open();
+            let requests = Rc::new(Cell::new(0));
+            ui.on_diagnostics_requested({
+                let requests = requests.clone();
+                move || requests.set(requests.get() + 1)
+            });
+
+            for (round, msg) in [(1, "Cannot reach the daemon"), (2, LOCAL)] {
+                ui.set_show_help(true);
+                show_error(&ui.as_weak(), msg);
+                offscreen::draw(&window);
+                assert_eq!(requests.get(), round, "{msg}");
+                assert!(!ui.get_show_help(), "{msg}");
+            }
+
+            dismiss(&ui);
+            ui.set_show_help(true);
+            offscreen::draw(&window);
+            assert_eq!(requests.get(), 2);
+            assert!(ui.get_show_help(), "dismissing is no error");
+        }
+
+        /// Twelve microphones are twice what the list can show.
+        fn open_with_microphones(selected: i32) -> (MainWindow, Rc<MinimalSoftwareWindow>) {
+            let (ui, window) = open();
+            let devices: Vec<_> = (0..12).map(|i| device(i, &format!("Mic {i}"))).collect();
+            ui.set_input_devices(device_list_model(&devices));
+            ui.set_selected_input_index(selected);
+            offscreen::draw(&window);
+            offscreen::wait(1);
+            (ui, window)
+        }
+
+        /// The middle of the lowest whole row in the list.
+        const LAST_ROW: (f32, f32) = (150.0, 570.0);
+
+        #[test]
+        fn a_long_list_opens_at_the_selected_microphone() {
+            let (ui, window) = open_with_microphones(9);
+            offscreen::click(&window, LAST_ROW.0, LAST_ROW.1);
+            assert_eq!(ui.get_selected_input_index(), 9);
+        }
+
+        #[test]
+        fn the_arrow_keys_pick_a_microphone_and_keep_it_in_view() {
+            let (ui, window) = open_with_microphones(0);
+            offscreen::click(&window, LAST_ROW.0, 320.0);
+            assert_eq!(ui.get_selected_input_index(), 0);
+
+            for _ in 0..9 {
+                offscreen::press(&window, Key::DownArrow);
+                offscreen::draw(&window);
+            }
+            assert_eq!(ui.get_selected_input_index(), 9);
+            offscreen::click(&window, LAST_ROW.0, LAST_ROW.1);
+            assert_eq!(ui.get_selected_input_index(), 9, "scrolled along");
+
+            offscreen::press(&window, Key::End);
+            assert_eq!(ui.get_selected_input_index(), 11);
+            offscreen::press(&window, Key::DownArrow);
+            assert_eq!(ui.get_selected_input_index(), 11, "the list ends here");
+        }
+
+        #[test]
+        fn a_typed_threshold_applies_as_it_is_typed_and_never_by_being_deleted() {
+            let (ui, window) = open();
+            offscreen::draw(&window);
+            let retype = |keys: &str| {
+                offscreen::click(&window, 870.0, 146.0);
+                offscreen::draw(&window);
+                offscreen::press(&window, Key::End);
+                for _ in 0..3 {
+                    offscreen::press(&window, Key::Backspace);
+                }
+                for key in keys.chars() {
+                    offscreen::press(&window, key);
+                }
+            };
+
+            for (keys, value) in [("75", 75), ("x3", 3), ("750", 100), ("0", 0), ("50", 50)] {
+                retype(keys);
+                assert_eq!(ui.get_slider_value(), value, "typed {keys:?}");
+            }
+
+            offscreen::press(&window, Key::Tab);
+            offscreen::draw(&window);
+            retype("");
+            offscreen::press(&window, Key::Tab);
+            offscreen::draw(&window);
+            assert_eq!(ui.get_slider_value(), 50, "left empty");
+        }
+
+        /// The voice test is off the window while a help pane is open.
+        #[test]
+        fn a_recording_ends_on_time_behind_the_help() {
+            let (ui, window) = open();
+            let stops = Rc::new(Cell::new(0));
+            ui.on_stop_recording({
+                let stops = stops.clone();
+                move || stops.set(stops.get() + 1)
+            });
+            ui.set_mic_enabled(true);
+            ui.set_is_recording(true);
+            ui.set_show_help(true);
+            offscreen::draw(&window);
+
+            offscreen::wait(14);
+            assert!(ui.get_is_recording());
+            offscreen::wait(1);
+            assert!(!ui.get_is_recording());
+            assert!(ui.get_has_recording());
+            assert_eq!(stops.get(), 1);
+        }
+
+        #[test]
+        fn the_window_marks_each_changed_setting_and_names_what_runs() {
+            let (ui, _window) = open();
+            let devices = [device(10, "A"), device(20, "B")];
+            let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, false);
+            ui.set_input_devices(device_list_model(&devices));
+            ui.set_selected_input_index(0);
+            assert!(refresh_unsaved_changes(&ui, &devices, &applied));
+
+            ui.set_selected_input_index(1);
+            ui.set_slider_value(30);
+            assert!(!refresh_unsaved_changes(&ui, &devices, &applied));
+            let labels: Vec<SharedString> = ui.get_unsaved_changes().iter().collect();
+            assert_eq!(labels, ["Microphone", "Threshold"]);
+            assert_eq!(ui.get_live_input_name(), "A");
+            assert_eq!(ui.get_live_mic_name(), "Spectral-Mic");
+            assert_eq!(ui.get_was_input(), "A");
+            assert_eq!(ui.get_was_threshold(), "50");
+            assert_eq!(ui.get_was_mic_name(), "");
+
+            ui.set_slider_value(50);
+            refresh_unsaved_changes(&ui, &devices, &applied);
+            assert_eq!(ui.get_was_threshold(), "", "back at the applied value");
+        }
+    }
+
     /// That a button's label looks vertically centered in it.
     ///
     /// Slint sizes a `Text` to the font's whole line box and centers that
@@ -1640,30 +2022,24 @@ mod tests {
     /// offset is only knowable by rendering it and looking at where the
     /// pixels landed.
     mod button_label {
-        use slint::PhysicalSize;
-        use slint::platform::software_renderer::{
-            MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
-        };
-        use slint::platform::{PlatformError, WindowAdapter};
-        use std::rc::Rc;
+        use super::offscreen;
+        use slint::platform::software_renderer::PremultipliedRgbaColor;
 
         slint::slint! {
             import { AppButton } from "../ui/controls.slint";
             import "../ui/fonts/IosevkaAile-Regular.ttf";
             import "../ui/fonts/IosevkaAile-Medium.ttf";
             import "../ui/fonts/IosevkaAile-SemiBold.ttf";
-            import "../ui/fonts/IosevkaAile-Bold.ttf";
-            import "../ui/fonts/IosevkaAile-Italic.ttf";
-            import "../ui/fonts/IosevkaAile-BoldItalic.ttf";
 
             export component ButtonUnderTest inherits Window {
                 in property <string> body;
+                in property <length> size;
 
                 default-font-family: "Iosevka Aile";
                 width: 300px;
                 height: 120px;
-                // Black ground and a filled button, so the only red in the
-                // frame is the white label: coverage reads straight off it.
+                // A black button on black, so the only red in the frame is
+                // the white label: coverage reads straight off it.
                 background: #000000;
 
                 button := AppButton {
@@ -1672,7 +2048,10 @@ mod tests {
                     width: 160px;
                     height: 32px;
                     text: root.body;
-                    primary: true;
+                    font_size: root.size;
+                    filled: true;
+                    fill: #000000;
+                    label_color: #FFFFFF;
                 }
 
                 out property <length> button_y: button.y;
@@ -1683,33 +2062,14 @@ mod tests {
         const W: usize = 300;
         const H: usize = 120;
 
-        thread_local! {
-            static WINDOW: Rc<MinimalSoftwareWindow> =
-                MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        }
-
-        struct OffscreenPlatform;
-
-        impl slint::platform::Platform for OffscreenPlatform {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-                Ok(WINDOW.with(|w| w.clone()))
-            }
-        }
-
         /// How far the label's ink rides above the button's center, in
         /// pixels. Weighted by coverage, so antialiased edges count for
         /// what they actually cover.
-        fn ink_above_center(ui: &ButtonUnderTest, window: &Rc<MinimalSoftwareWindow>) -> f64 {
-            window.request_redraw();
-            let mut buf = vec![PremultipliedRgbaColor::default(); W * H];
-            window.draw_if_needed(|renderer| {
-                renderer.render(buf.as_mut_slice(), W);
-            });
-
+        fn ink_above_center(ui: &ButtonUnderTest, frame: &[PremultipliedRgbaColor]) -> f64 {
             let mut mass = 0.0;
             let mut moment = 0.0;
             for row in 0..H {
-                let coverage: f64 = (0..W).map(|c| f64::from(buf[row * W + c].red)).sum();
+                let coverage: f64 = (0..W).map(|c| f64::from(frame[row * W + c].red)).sum();
                 mass += coverage;
                 moment += coverage * (row as f64 + 0.5);
             }
@@ -1721,21 +2081,18 @@ mod tests {
 
         #[test]
         fn a_label_without_descenders_sits_on_the_button_center() {
-            // Already set when another test in this process installed it first.
-            slint::platform::set_platform(Box::new(OffscreenPlatform)).ok();
-            let window = WINDOW.with(|w| w.clone());
-            window.set_size(PhysicalSize::new(W as u32, H as u32));
-
+            let window = offscreen::window(W as u32, H as u32);
             let ui = ButtonUnderTest::new().unwrap();
             ui.show().unwrap();
 
-            // The app's button labels that stay between the baseline and the
-            // cap line. A word with a descender legitimately carries ink
+            // One of the app's button labels for each size they come in, all
+            // between the baseline and the cap line. A word with a descender legitimately carries ink
             // below the baseline, which pulls its centroid down without
             // looking off-center, so those are not measured this way.
-            for label in ["Rename", "Reset", "Enable", "Disable"] {
+            for (label, size) in [("Reset", 14.0), ("Record", 15.0), ("Turn on", 16.0)] {
                 ui.set_body(label.into());
-                let offset = ink_above_center(&ui, &window);
+                ui.set_size(size);
+                let offset = ink_above_center(&ui, &offscreen::draw(&window));
                 assert!(
                     offset.abs() <= 0.5,
                     "{label:?} sits {offset:+.2}px off the button center; the label \

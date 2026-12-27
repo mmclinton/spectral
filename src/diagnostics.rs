@@ -1,4 +1,4 @@
-//! The dump behind the error modal's second card: what a bug report needs
+//! The dump the error panel shows and Help copies: what a bug report needs
 //! that the reporter should not have to go hunting for.
 //!
 //! Everything here is state this process already holds. Probing outward was
@@ -21,6 +21,9 @@ const ISSUE_URL: &str = "https://github.com/mmclinton/spectral/issues";
 /// reading, so a stale snapshot goes out under a "last known" label rather
 /// than being withheld.
 ///
+/// `window_error` is what the window reports, empty for nothing. Its own
+/// failures, such as a daemon it cannot reach, are in no daemon snapshot.
+///
 /// `log_path` and `config_path` are `None` when the runtime dir and the
 /// config base respectively could not be resolved, which is itself the most
 /// useful thing the dump can say: naming a path that was never opened would
@@ -30,6 +33,7 @@ const ISSUE_URL: &str = "https://github.com/mmclinton/spectral/issues";
 /// native install. Under Flatpak every path above is a path *inside* the
 /// sandbox, which the dump has to say plainly.
 pub fn build_diagnostics(
+    window_error: &str,
     daemon_state: Option<&DaemonState>,
     devices: &[AudioDevice],
     log_path: Option<&Path>,
@@ -57,6 +61,14 @@ pub fn build_diagnostics(
             Some(path) => format!("config: {}", path.display()),
             None => "config: unavailable (no valid XDG config base or HOME)".to_string(),
         },
+        format!(
+            "window error: {}",
+            if window_error.is_empty() {
+                "none"
+            } else {
+                window_error
+            }
+        ),
         String::new(),
     ];
 
@@ -213,6 +225,7 @@ mod tests {
 
     fn render(daemon_state: Option<&DaemonState>, devices: &[AudioDevice]) -> String {
         build_diagnostics(
+            "",
             daemon_state,
             devices,
             Some(Path::new("/run/user/1000/spectral-daemon.log")),
@@ -309,6 +322,7 @@ mod tests {
             (None, "packaging: native"),
         ] {
             let dump = build_diagnostics(
+                "",
                 None,
                 &[],
                 Some(Path::new("/run/user/1000/spectral-daemon.log")),
@@ -326,6 +340,7 @@ mod tests {
     #[test]
     fn a_sandboxed_log_is_marked_and_paired_with_the_command_that_reads_it() {
         let dump = build_diagnostics(
+            "",
             Some(&state()),
             &[],
             Some(Path::new("/run/user/1000/spectral-daemon.log")),
@@ -350,6 +365,7 @@ mod tests {
     #[test]
     fn a_sandbox_without_a_log_path_offers_no_retrieval_command() {
         let dump = build_diagnostics(
+            "",
             Some(&state()),
             &[],
             None,
@@ -380,6 +396,21 @@ mod tests {
     }
 
     #[test]
+    fn the_error_the_window_shows_is_in_the_dump() {
+        for (window_error, expected) in [
+            ("", "window error: none"),
+            (
+                "Cannot reach the daemon",
+                "window error: Cannot reach the daemon",
+            ),
+        ] {
+            let dump = build_diagnostics(window_error, None, &[], None, None, None);
+
+            assert!(dump.contains(expected), "expected {expected}");
+        }
+    }
+
+    #[test]
     fn paths_versions_and_the_reporting_footer_are_always_present() {
         for daemon_state in [None, Some(state())] {
             let dump = render(daemon_state.as_ref(), &[]);
@@ -388,7 +419,7 @@ mod tests {
             assert!(dump.contains(&format!("protocol (gui): {PROTOCOL_VERSION}")));
             assert!(dump.contains("daemon log: /run/user/1000/spectral-daemon.log"));
             assert!(dump.contains("config: /home/user/.config/spectral/state.toml"));
-            // The modal shows no reporting advice of its own, so the dump has
+            // The window shows no reporting advice of its own, so the dump has
             // to be self-explanatory once pasted.
             assert!(dump.contains(&format!("Report issues at {ISSUE_URL}")));
             assert!(dump.ends_with("Attach the daemon log named above."));
@@ -401,6 +432,7 @@ mod tests {
     #[test]
     fn an_unresolvable_log_path_is_reported_as_unavailable() {
         let dump = build_diagnostics(
+            "",
             Some(&state()),
             &[],
             None,
@@ -423,6 +455,7 @@ mod tests {
     #[test]
     fn an_unresolvable_config_path_is_reported_as_unavailable() {
         let dump = build_diagnostics(
+            "",
             Some(&state()),
             &[],
             Some(Path::new("/run/user/1000/spectral-daemon.log")),

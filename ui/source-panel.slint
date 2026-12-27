@@ -1,261 +1,272 @@
-// Card listing the capture devices the daemon can pipe into the virtual mic.
+// The microphones the daemon can feed into the virtual mic.
 
-import { ListView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { AppButton, FocusBorder, Scroller, TextLine } from "controls.slint";
 import { ClickableLink } from "links.slint";
-import { AppButton } from "controls.slint";
+import { Theme } from "theme.slint";
 
 export struct InputDevice {
     name: string,
-    // Always empty today; the row hides an empty meta line rather than
-    // showing a placeholder.
+    // Always empty today, and not shown.
     meta: string,
 }
 
 component DeviceRow inherits Rectangle {
     in property <InputDevice> device;
     in property <bool> selected;
+    in property <bool> disconnected;
 
     callback clicked();
 
-    height: 52px;
+    // A long name wraps, and the row grows with it.
+    height: name.preferred-height + Theme.u(26);
+    border-radius: Theme.u(4);
+    background: root.selected ? Theme.line : touch.has-hover ? Theme.raised : transparent;
 
-    accessible-role: list-item;
+    accessible-role: radio-button;
     accessible-label: root.device.name;
-    accessible-item-selected: root.selected;
+    accessible-description: root.disconnected ? "Disconnected" : "";
+    accessible-checkable: true;
+    accessible-checked: root.selected;
     accessible-action-default => {
         root.clicked();
     }
 
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
+    Rectangle {
+        x: Theme.u(10);
+        y: (parent.height - self.height) / 2;
+        width: Theme.u(18);
+        height: Theme.u(18);
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: root.selected ? Theme.text : Theme.line_strong;
+
+        if root.selected: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Theme.u(10);
+            height: Theme.u(10);
+            border-radius: self.width / 2;
+            background: Theme.text;
         }
     }
 
-    Rectangle {
-        x: 6px;
-        y: 2px;
-        width: parent.width - 12px;
-        height: parent.height - 6px;
-        background: root.selected || touch.has-hover ? Theme.inset : transparent;
-        border-color: root.selected ? Theme.accent : Theme.border_subtle;
-        border-width: 1px;
-        border-radius: 5px;
+    name := Text {
+        x: Theme.u(40);
+        y: (parent.height - self.height) / 2;
+        width: parent.width - self.x
+            - (root.disconnected ? note.preferred-width + Theme.u(22) : Theme.u(10));
+        text: root.device.name;
+        font-size: Theme.font_label;
+        font-weight: root.selected ? 600 : 400;
+        line-height-factor: Theme.line_height(20, 15);
+        color: Theme.text;
+        wrap: word-wrap;
+    }
 
-        HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            spacing: 10px;
+    note := TextLine {
+        visible: root.disconnected;
+        x: parent.width - self.preferred-width - Theme.u(10);
+        y: 0px;
+        height: 100%;
+        text: "Disconnected";
+        font-size: Theme.font_small;
+        color: Theme.reconnecting;
+    }
 
-            VerticalLayout {
-                alignment: center;
-
-                Rectangle {
-                    width: 3px;
-                    height: 28px;
-                    border-radius: 1.5px;
-                    background: root.selected ? Theme.accent : Theme.border;
-                }
-            }
-
-            VerticalLayout {
-                alignment: center;
-                spacing: 2px;
-
-                Text {
-                    text: root.device.name;
-                    font-size: Theme.font_body;
-                    font-weight: root.selected ? 500 : 400;
-                    color: root.selected ? white : Theme.text_primary;
-                    overflow: elide;
-                }
-
-                if root.device.meta != "": Text {
-                    text: root.device.meta;
-                    font-size: Theme.font_caption;
-                    color: Theme.text_muted;
-                    overflow: elide;
-                }
-            }
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => {
+            root.clicked();
         }
     }
 }
 
 export component SourcePanel inherits Rectangle {
+    in property <bool> compact;
     in property <[InputDevice]> devices;
     in-out property <int> current_index;
+    // The name of the device that is gone for now, or empty.
+    in property <string> disconnected_name;
+    // The applied device, when another one is selected.
+    in property <string> was;
 
     callback selection_changed(int);
     callback refresh_clicked();
     callback device_help_clicked();
 
-    background: Theme.panel;
-    border-color: Theme.border;
-    border-width: 1px;
-    border-radius: 6px;
-    clip: true;
-
-    // Purely an acknowledgment that the click registered: the rescan is
-    // synchronous and near-instant, so the glyph spins for a fixed ~640ms
-    // instead of tracking progress. Rotation transforms don't render on
-    // the software renderer, hence frame-swapping instead of rotating.
-    property <int> spin_ticks: 0;
-    property <[string]> spin_frames: ["◓", "◑", "◒", "◐"];
-
-    function start_refresh() {
-        root.spin_ticks = 8;
-        root.refresh_clicked();
-    }
-
-    Timer {
-        interval: 80ms;
-        running: root.spin_ticks > 0;
-        triggered => {
-            root.spin_ticks -= 1;
+    function select(index: int) {
+        if (index != root.current_index && index >= 0 && index < root.devices.length) {
+            root.current_index = index;
+            root.selection_changed(index);
         }
     }
 
-    VerticalLayout {
-        Rectangle {
-            height: 40px;
+    title := TextLine {
+        x: 0px;
+        y: Theme.u(23);
+        height: Theme.u(20);
+        text: "Microphone";
+        font-size: Theme.font_label;
+        font-weight: 600;
+    }
 
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 10px;
+    // A narrow window has no room for it. The footer still names the change.
+    if root.was != "" && !root.compact: TextLine {
+        x: title.preferred-width + Theme.u(8);
+        y: Theme.u(23);
+        width: Math.min(self.preferred-width, not_listed.x - Theme.u(8) - self.x);
+        height: Theme.u(20);
+        text: "Was " + root.was;
+        font-size: Theme.font_small;
+        color: Theme.changed;
+        overflow: elide;
+    }
 
-                Text {
-                    text: "Original Input Source";
-                    font-size: Theme.font_body;
-                    font-weight: 700;
-                    color: white;
-                    vertical-alignment: center;
-                }
-
-                Rectangle { horizontal-stretch: 1; }
-
-                Rectangle {
-                    width: refresh_row.preferred-width;
-
-                    accessible-role: button;
-                    accessible-label: "Refresh device list";
-                    accessible-action-default => {
-                        root.start_refresh();
-                    }
-
-                    refresh_row := HorizontalLayout {
-                        spacing: 4px;
-
-                        // Fixed width: the spinner frames are wider than
-                        // the idle glyph, and the label must not shift.
-                        Text {
-                            width: 12px;
-                            text: root.spin_ticks > 0
-                                ? root.spin_frames[Math.mod(8 - root.spin_ticks, 4)]
-                                : "↻";
-                            font-size: Theme.font_caption;
-                            font-weight: 700;
-                            color: Theme.accent;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        Text {
-                            text: "Refresh";
-                            font-size: Theme.font_caption;
-                            font-weight: 700;
-                            color: Theme.accent;
-                            vertical-alignment: center;
-                        }
-                    }
-
-                    TouchArea {
-                        clicked => {
-                            root.start_refresh();
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                y: parent.height - 1px;
-                width: parent.width;
-                height: 1px;
-                background: Theme.border;
-            }
+    not_listed := ClickableLink {
+        x: refresh.x - self.width - Theme.u(16);
+        y: Theme.u(23);
+        text: "Not listed?";
+        clicked => {
+            root.device_help_clicked();
         }
+    }
 
-        Rectangle {
-            vertical-stretch: 1;
+    refresh := AppButton {
+        x: parent.width - self.width;
+        y: Theme.u(17);
+        width: self.label_width + Theme.u(26);
+        height: Theme.u(32);
+        text: "Refresh";
+        font_weight: 500;
+        // With nothing to choose from, this is the one thing left to do.
+        filled: root.devices.length == 0;
+        fill: root.devices.length == 0 ? Theme.text : Theme.bg;
+        clicked => {
+            root.refresh_clicked();
+        }
+    }
 
-            if root.devices.length > 0: ListView {
-                width: 100%;
-                height: 100%;
+    Rectangle {
+        x: 0px;
+        y: Theme.u(58);
+        width: parent.width;
+        height: parent.height - Theme.u(58 + 16);
+        border-radius: Theme.u(6);
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.panel;
 
-                for device[i] in root.devices: DeviceRow {
-                    device: device;
-                    selected: i == root.current_index;
-                    clicked => {
-                        root.current_index = i;
-                        root.selection_changed(i);
-                    }
+        // One stop for Tab, whatever the number of rows; the arrows choose.
+        list_scope := FocusScope {
+            private property <bool> by_keyboard: false;
+
+            width: 100%;
+            height: 100%;
+            enabled: root.devices.length > 0;
+
+            accessible-role: radio-group;
+            accessible-label: "Microphone";
+
+            focus-gained(reason) => {
+                if (reason != FocusReason.window-activation) {
+                    self.by_keyboard = reason == FocusReason.tab-navigation;
                 }
             }
 
-            if root.devices.length == 0: Rectangle {
-                x: 12px;
-                y: 8px;
-                width: parent.width - 24px;
-                height: parent.height - 16px;
-                border-color: Theme.border_subtle;
-                border-width: 1px;
-                border-radius: 5px;
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) {
+                    root.select(root.current_index - 1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    root.select(root.current_index + 1);
+                    return accept;
+                }
+                if (event.text == Key.Home) {
+                    root.select(0);
+                    return accept;
+                }
+                if (event.text == Key.End) {
+                    root.select(root.devices.length - 1);
+                    return accept;
+                }
+                reject
+            }
 
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 8px;
+            scroller := Scroller {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                content_height: rows.preferred-height;
 
-                    Text {
-                        text: "⌀";
-                        font-size: 22px;
-                        color: Theme.text_disabled;
-                        horizontal-alignment: center;
-                    }
+                rows := VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: 100%;
+                    height: self.preferred-height;
+                    padding: Theme.u(4);
 
-                    Text {
-                        text: "No input devices found";
-                        font-size: Theme.font_caption;
-                        color: Theme.text_muted;
-                        horizontal-alignment: center;
-                    }
+                    for device[i] in root.devices: row := DeviceRow {
+                        private property <length> view_height: scroller.height;
+                        private property <bool> is_new: true;
 
-                    HorizontalLayout {
-                        alignment: center;
-
-                        AppButton {
-                            text: "↻ Retry scan";
-                            clicked => {
-                                root.start_refresh();
+                        function reveal_if_selected() {
+                            if (self.selected) {
+                                scroller.reveal(self.y - Theme.u(4), self.height + Theme.u(8));
                             }
                         }
+
+                        device: device;
+                        selected: i == root.current_index;
+                        disconnected: root.disconnected_name != "" && device.name == root.disconnected_name;
+                        clicked => {
+                            list_scope.focus();
+                            root.select(i);
+                        }
+                        // A row that starts out selected is no change, and
+                        // on `init` there is no layout to scroll in yet.
+                        Timer {
+                            interval: 1ms;
+                            running: row.is_new;
+                            triggered => {
+                                row.is_new = false;
+                                row.reveal_if_selected();
+                            }
+                        }
+                        changed selected => {
+                            self.reveal_if_selected();
+                        }
+                        changed view_height => {
+                            self.reveal_if_selected();
+                        }
                     }
                 }
             }
         }
 
-        HorizontalLayout {
-            padding: 10px;
-            alignment: end;
+        if root.devices.length == 0: TextLine {
+            x: Theme.u(15);
+            y: Theme.u(15);
+            height: Theme.u(22);
+            text: "No microphones found";
+            font-size: Theme.font_label;
+            font-weight: 600;
+        }
 
-            ClickableLink {
-                text: "Not seeing your device?";
-                font_size: Theme.font_caption;
-                italic: true;
-                clicked => {
-                    root.device_help_clicked();
-                }
-            }
+        if root.devices.length == 0: TextLine {
+            x: Theme.u(15);
+            y: Theme.u(37);
+            height: Theme.u(20);
+            text: "Connect one, then refresh the list.";
+            color: Theme.text_muted;
+        }
+
+        if list_scope.has-focus && list_scope.by_keyboard: FocusBorder {
+            width: 100%;
+            height: 100%;
+            border-radius: parent.border-radius;
         }
     }
 }

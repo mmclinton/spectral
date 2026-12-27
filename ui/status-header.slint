@@ -1,0 +1,221 @@
+// The top band: whether the virtual mic is on, which microphone feeds it,
+// and the button that turns it on or off.
+
+import { AppButton, TextLine } from "controls.slint";
+import { ClickableLink } from "links.slint";
+import { Theme } from "theme.slint";
+
+component PathDot inherits Rectangle {
+    in property <bool> solid;
+    in property <color> ink;
+
+    width: Theme.u(16);
+    height: Theme.u(16);
+    border-radius: self.width / 2;
+    border-width: root.solid ? 0px : Theme.u(2.5);
+    border-color: root.ink;
+    background: root.solid ? root.ink : Theme.panel;
+}
+
+export component StatusHeader inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> mic_enabled;
+    in property <bool> reconnecting;
+    in property <bool> has_error;
+    in property <bool> is_recording;
+    // Empty when no microphone is selected.
+    in property <string> input_name;
+    in property <string> mic_name;
+
+    callback enable_clicked();
+    callback disable_clicked();
+    callback help_clicked();
+
+    private property <bool> running: root.mic_enabled && !root.reconnecting;
+    private property <bool> has_input: root.input_name != "";
+    private property <length> gap: root.compact ? Theme.u(16) : Theme.u(28);
+    private property <length> path_x: Theme.u(28 + 220) + root.gap;
+    private property <length> path_end: power.x - root.gap;
+    // Beside the names, the two labels leave a narrow window too little room
+    // for a virtual mic name of the full 20 characters, so there they move
+    // above the names.
+    private property <length> top_y: root.compact ? Theme.u(28) : Theme.u(20);
+    private property <length> bottom_y: root.top_y + Theme.u(48);
+    private property <length> name_x: root.path_x + (root.compact ? Theme.u(30) : Theme.u(120));
+    private property <length> label_offset: root.compact ? -Theme.u(20) : Theme.u(1);
+    private property <bool> shows_notes: root.reconnecting && !root.compact;
+
+    background: Theme.panel;
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    TextLine {
+        x: Theme.u(28);
+        y: Theme.u(16);
+        height: Theme.u(20);
+        text: "Virtual mic is";
+        font-size: Theme.font_label;
+        color: Theme.text_muted;
+    }
+
+    // The slot is as wide as the longest of the three words, so the path
+    // beside it stays put.
+    TextLine {
+        x: Theme.u(28);
+        y: Theme.u(36);
+        height: Theme.u(60);
+        text: !root.mic_enabled ? "Off" : root.reconnecting ? "Reconnecting" : "On";
+        font-size: root.reconnecting ? Theme.font_state_long : Theme.font_state;
+        font-weight: 600;
+        color: !root.mic_enabled ? (root.has_error ? Theme.alert : Theme.text)
+            : root.reconnecting ? Theme.reconnecting
+            : Theme.on;
+    }
+
+    PathDot {
+        x: root.path_x;
+        y: root.top_y + Theme.u(4);
+        solid: root.running || (!root.mic_enabled && root.has_input);
+        ink: root.running ? Theme.on
+            : root.reconnecting ? Theme.reconnecting
+            : root.has_input ? Theme.text_muted
+            : Theme.line_strong;
+    }
+
+    if !root.reconnecting: Rectangle {
+        x: root.path_x + Theme.u(6.5);
+        y: root.top_y + Theme.u(24);
+        width: Theme.u(3);
+        height: Theme.u(24);
+        background: root.running ? Theme.on : Theme.line;
+    }
+
+    if root.reconnecting: Rectangle {
+        x: root.path_x + Theme.u(6.5);
+        y: root.top_y + Theme.u(24);
+        width: Theme.u(3);
+        height: Theme.u(24);
+
+        for i in 3: Rectangle {
+            x: 0px;
+            y: i * Theme.u(16 / 3 + 4);
+            width: parent.width;
+            height: Theme.u(16 / 3);
+            background: Theme.reconnecting;
+        }
+    }
+
+    PathDot {
+        x: root.path_x;
+        y: root.bottom_y + Theme.u(4);
+        solid: root.running;
+        ink: root.running ? Theme.on
+            : root.reconnecting ? Theme.reconnecting
+            : Theme.line_strong;
+    }
+
+    TextLine {
+        x: root.path_x + Theme.u(30);
+        y: root.top_y + root.label_offset;
+        height: Theme.u(24);
+        text: "Input";
+        font-size: Theme.font_small;
+        color: Theme.text_muted;
+    }
+
+    TextLine {
+        x: root.path_x + Theme.u(30);
+        y: root.bottom_y + root.label_offset;
+        height: Theme.u(24);
+        text: "Virtual mic";
+        font-size: Theme.font_small;
+        color: Theme.text_muted;
+    }
+
+    input := TextLine {
+        private property <length> room: root.path_end - self.x
+            - (root.shows_notes ? input_note.preferred-width + Theme.u(12) : 0px);
+
+        x: root.name_x;
+        y: root.top_y;
+        width: Math.min(self.preferred-width, self.room);
+        height: Theme.u(24);
+        text: root.has_input ? root.input_name : "None";
+        font-size: Theme.font_heading;
+        font-weight: 600;
+        color: root.has_input ? Theme.text : Theme.text_muted;
+        overflow: elide;
+    }
+
+    input_note := TextLine {
+        visible: root.shows_notes;
+        x: input.x + input.width + Theme.u(12);
+        y: root.top_y + Theme.u(1);
+        height: Theme.u(24);
+        text: "disconnected";
+        font-size: Theme.font_small;
+        color: Theme.reconnecting;
+    }
+
+    mic := TextLine {
+        private property <length> room: root.path_end - self.x
+            - (root.shows_notes ? mic_note.preferred-width + Theme.u(12) : 0px);
+
+        x: root.name_x;
+        y: root.bottom_y;
+        width: Math.min(self.preferred-width, self.room);
+        height: Theme.u(24);
+        text: root.mic_name;
+        font-size: Theme.font_heading;
+        font-weight: 600;
+        color: root.mic_enabled ? Theme.text : Theme.text_muted;
+        overflow: elide;
+    }
+
+    mic_note := TextLine {
+        visible: root.shows_notes;
+        x: mic.x + mic.width + Theme.u(12);
+        y: root.bottom_y + Theme.u(1);
+        height: Theme.u(24);
+        text: "silent";
+        font-size: Theme.font_small;
+        color: Theme.reconnecting;
+    }
+
+    ClickableLink {
+        x: parent.width - Theme.u(28) - self.width;
+        y: Theme.u(16);
+        text: "Help";
+        clicked => {
+            root.help_clicked();
+        }
+    }
+
+    power := AppButton {
+        x: parent.width - Theme.u(28) - self.width;
+        y: Theme.u(52);
+        width: Theme.u(156);
+        height: Theme.u(44);
+        text: root.mic_enabled ? "Turn off" : "Turn on";
+        font_size: Theme.font_button;
+        filled: !root.mic_enabled;
+        strong: true;
+        fill: root.mic_enabled ? Theme.panel : Theme.on;
+        disabled_fill: root.mic_enabled ? Theme.panel : Theme.raised;
+        // Turning off tears the mic down under a recording in progress.
+        enabled: root.mic_enabled ? !root.is_recording : root.has_input && root.mic_name != "";
+        clicked => {
+            if (root.mic_enabled) {
+                root.disable_clicked();
+            } else {
+                root.enable_clicked();
+            }
+        }
+    }
+}

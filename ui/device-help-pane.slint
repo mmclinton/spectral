@@ -1,0 +1,99 @@
+// Why a microphone may be missing from the list, most likely cause first.
+
+import { AppButton, TextLine } from "controls.slint";
+import { HelpFrame } from "help-pane.slint";
+import { Theme } from "theme.slint";
+
+struct Cause {
+    title: string,
+    text: string,
+}
+
+export component DeviceHelpPane inherits HelpFrame {
+    callback refresh_clicked();
+
+    private property <length> inner: self.width - Theme.u(56);
+    private property <length> gutter: Theme.u(22);
+
+    private property <[Cause]> causes: [
+        {
+            title: "PipeWire or WirePlumber not running",
+            text: "Spectral needs PipeWire and its session manager. Check both: `systemctl --user status pipewire wireplumber`",
+        },
+        {
+            title: "Device not connected or powered off",
+            text: "Check the cable, pairing, and power, then run `wpctl status` — if the device isn't listed under Sources there, PipeWire can't see it.",
+        },
+        {
+            title: "Bluetooth headset in the wrong profile",
+            text: "Bluetooth mics only capture in the HSP/HFP headset profile; A2DP is playback-only. Switch the profile in your sound settings or `pavucontrol`.",
+        },
+        {
+            title: "Device disabled or muted",
+            text: "Check your system's sound settings or `pavucontrol`: the device may be muted, disabled, or its profile set to Off.",
+        },
+        {
+            title: "The list is stale after a PipeWire restart",
+            text: "After a PipeWire restart the list may show devices that no longer exist. Turning on with your remembered device still works; refresh if you want to pick a different one.",
+        },
+    ];
+
+    title: "Microphone not listed";
+    content_height: refresh.y + refresh.height + Theme.u(24);
+
+    causes_layout := VerticalLayout {
+        x: Theme.u(28);
+        y: Theme.u(8);
+        width: root.inner;
+        height: self.preferred-height;
+        spacing: Theme.u(16);
+
+        for cause[i] in root.causes: Rectangle {
+            height: Theme.u(22) + text.preferred-height;
+
+            TextLine {
+                x: 0px;
+                y: 0px;
+                width: root.gutter - Theme.u(6);
+                height: Theme.u(20);
+                text: "\{i + 1}.";
+                horizontal-alignment: right;
+            }
+
+            TextLine {
+                x: root.gutter;
+                y: 0px;
+                height: Theme.u(20);
+                text: cause.title;
+                font-size: Theme.font_label;
+                font-weight: 600;
+            }
+
+            text := Text {
+                x: root.gutter;
+                y: Theme.u(22);
+                width: parent.width - self.x;
+                text: cause.text;
+                font-size: Theme.font_body;
+                line-height-factor: Theme.line_height(20, 14);
+                color: Theme.text_muted;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    refresh := AppButton {
+        x: Theme.u(28);
+        y: causes_layout.y + causes_layout.preferred-height + Theme.u(20);
+        width: self.label_width + Theme.u(36);
+        height: Theme.u(40);
+        text: "Refresh the list";
+        strong: true;
+        clicked => {
+            root.refresh_clicked();
+        }
+        tabbed_to => {
+            root.reveal(self.y, self.height + Theme.u(24));
+        }
+    }
+}
