@@ -1761,6 +1761,12 @@ mod tests {
             window.dispatch_event(WindowEvent::PointerReleased { position, button });
         }
 
+        /// Whether the next turn of the event loop would draw anything.
+        pub fn has_something_to_draw(window: &Rc<MinimalSoftwareWindow>) -> bool {
+            slint::platform::update_timers_and_animations();
+            window.draw_if_needed(|_| ())
+        }
+
         /// Do what one turn of the event loop would, and return the frame.
         pub fn draw(window: &Rc<MinimalSoftwareWindow>) -> Vec<PremultipliedRgbaColor> {
             slint::platform::update_timers_and_animations();
@@ -1931,6 +1937,50 @@ mod tests {
                 offscreen::wait(1);
                 assert!(frame() == before, "it stayed");
             }
+        }
+
+        /// The window asks the daemon for its state every second for as long
+        /// as it is open. An answer without news must not cost a frame.
+        #[test]
+        fn a_poll_without_news_draws_nothing() {
+            let (ui, window) = open();
+            let devices = [device(10, "A"), device(20, "B")];
+            let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, false);
+            ui.set_input_devices(device_list_model(&devices));
+            ui.set_selected_input_index(0);
+            ui.set_mic_enabled(true);
+            // One edit waiting, so the footer has a list to show.
+            ui.set_slider_value(30);
+            let state = DaemonState {
+                protocol_version: spectral_lib::platform::ipc::PROTOCOL_VERSION,
+                daemon_version: None,
+                status: Status::Active,
+                device_id: Some(10),
+                device_node_name: Some("node.A".to_string()),
+                mic_name: "Spectral-Mic".to_string(),
+                threshold: 50,
+                rumble_filter: false,
+                auto_level: false,
+                system_default: false,
+                capture_detached: false,
+                is_recording: false,
+                is_playing_original: false,
+                is_playing_filtered: false,
+                last_error: None,
+            };
+            let poll = || {
+                follow_daemon(&ui, &devices, &applied, &state);
+                refresh_unsaved_changes(&ui, &devices, &applied);
+                ui.set_is_recording(false);
+                ui.set_reconnecting(false);
+            };
+            poll();
+            offscreen::draw(&window);
+
+            poll();
+            assert!(!offscreen::has_something_to_draw(&window));
+            ui.set_reconnecting(true);
+            assert!(offscreen::has_something_to_draw(&window), "news does draw");
         }
 
         /// Slint copies out of a text field only, and the one in the help is
