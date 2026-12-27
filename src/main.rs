@@ -477,6 +477,10 @@ fn refresh_unsaved_changes(
     applied: &AppliedSettings,
 ) -> bool {
     ui.set_live_input_name(applied.device_name(devices).into());
+    ui.set_live_input_index(selection_for_node_name(
+        devices,
+        applied.device_node_name.borrow().as_deref(),
+    ));
     ui.set_live_mic_name(applied.mic_name.borrow().as_str().into());
 
     let changed = ChangedSettings::between(&StagedSettings::read_from(ui), devices, applied);
@@ -2014,6 +2018,40 @@ mod tests {
             assert!(lines[lines.len() - 1][1] > lines[0][1] + 20, "it grows");
             let jumps = text_widths.windows(2).filter(|w| w[0].abs_diff(w[1]) > 3);
             assert_eq!(jumps.count(), 1, "{text_widths:?}");
+        }
+
+        #[test]
+        fn only_the_unplugged_one_of_two_identical_microphones_is_marked() {
+            let (ui, window) = open();
+            let twin = |id, node_name: &str| AudioDevice {
+                node_name: node_name.to_string(),
+                ..device(id, "Twin")
+            };
+            let applied = applied(Some("node.left"), 50, "Spectral-Mic", false, false);
+            ui.set_mic_enabled(true);
+            ui.set_reconnecting(true);
+
+            let (left, right) = (twin(10, "node.left"), twin(20, "node.right"));
+            for (devices, marked) in [
+                (vec![left.clone(), right.clone()], vec![true, false]),
+                (vec![right.clone(), left], vec![false, true]),
+                (vec![right], vec![false]),
+            ] {
+                ui.set_input_devices(device_list_model(&devices));
+                refresh_unsaved_changes(&ui, &devices, &applied);
+                let frame = offscreen::draw(&window);
+                let is_marked = |row: usize| {
+                    let top = 290 + 45 * row;
+                    (top..top + 40).any(|y| {
+                        (300..445).any(|x| {
+                            let pixel = frame[y * 920 + x];
+                            pixel.red > 0xC0 && pixel.blue < 0x80
+                        })
+                    })
+                };
+                let rows: Vec<bool> = (0..devices.len()).map(is_marked).collect();
+                assert_eq!(rows, marked);
+            }
         }
 
         /// Apply and Reset turn themselves off when they work.

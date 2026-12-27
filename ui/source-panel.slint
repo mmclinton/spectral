@@ -86,8 +86,8 @@ export component SourcePanel inherits Rectangle {
     in property <bool> compact;
     in property <[InputDevice]> devices;
     in-out property <int> current_index;
-    // The name of the device that is gone for now, or empty.
-    in property <string> disconnected_name;
+    // The row of the device that is gone for now, or -1.
+    in property <int> disconnected_index: -1;
     // The applied device, when another one is selected.
     in property <string> was;
     // Goes up by one each time the devices have been listed again.
@@ -262,7 +262,7 @@ export component SourcePanel inherits Rectangle {
 
                         device: device;
                         selected: i == root.current_index;
-                        disconnected: root.disconnected_name != "" && device.name == root.disconnected_name;
+                        disconnected: i == root.disconnected_index;
                         clicked => {
                             list_scope.focus();
                             root.select(i);

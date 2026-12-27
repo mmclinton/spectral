@@ -60,6 +60,8 @@ export component MainWindow inherits Window {
 
     // What the daemon runs, which the controls may have moved on from.
     in property <string> live_input_name;
+    // Its row, or -1 while it is not listed.
+    in property <int> live_input_index: -1;
     in property <string> live_mic_name;
 
     // The applied value of each setting whose control shows another one, and
@@ -217,7 +219,7 @@ export component MainWindow inherits Window {
         compact: root.compact;
         devices: root.input_devices;
         current_index <=> root.selected_input_index;
-        disconnected_name: root.mic_enabled && root.reconnecting ? root.live_input_name : "";
+        disconnected_index: root.mic_enabled && root.reconnecting ? root.live_input_index : -1;
         was: root.mic_enabled ? root.was_input : "";
         refreshes: root.device_refreshes;
         selection_changed(index) => {
