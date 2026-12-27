@@ -1724,9 +1724,11 @@ mod tests {
         use slint::platform::software_renderer::{
             MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
         };
-        use slint::platform::{PlatformError, PointerEventButton, WindowAdapter, WindowEvent};
+        use slint::platform::{
+            Clipboard, PlatformError, PointerEventButton, WindowAdapter, WindowEvent,
+        };
         use slint::{LogicalPosition, PhysicalSize, SharedString};
-        use std::cell::Cell;
+        use std::cell::{Cell, RefCell};
         use std::rc::Rc;
         use std::time::Duration;
 
@@ -1734,6 +1736,7 @@ mod tests {
             static WINDOW: Rc<MinimalSoftwareWindow> =
                 MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
             static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+            static CLIPBOARD: RefCell<String> = const { RefCell::new(String::new()) };
         }
 
         struct OffscreenPlatform;
@@ -1746,6 +1749,15 @@ mod tests {
             fn duration_since_start(&self) -> Duration {
                 CLOCK.get()
             }
+
+            fn set_clipboard_text(&self, text: &str, _clipboard: Clipboard) {
+                CLIPBOARD.replace(text.to_string());
+            }
+        }
+
+        /// What was copied since the last call.
+        pub fn take_clipboard() -> String {
+            CLIPBOARD.take()
         }
 
         /// The window the next component of this thread shows itself in.
@@ -1892,6 +1904,33 @@ mod tests {
             offscreen::draw(&window);
             assert_eq!(requests.get(), 2);
             assert!(ui.get_show_help(), "dismissing is no error");
+        }
+
+        /// Slint copies out of a text field only, and the one in the help is
+        /// there for nothing else and cannot be seen.
+        #[test]
+        fn the_diagnostics_can_be_copied_from_the_error_and_from_the_help() {
+            let (ui, window) = open();
+            ui.on_diagnostics_requested({
+                let ui_weak = ui.as_weak();
+                move || {
+                    if let Some(ui) = ui_weak.upgrade() {
+                        ui.set_diagnostics_text("spectral version\nand more".into());
+                    }
+                }
+            });
+
+            show_error(&ui.as_weak(), LOCAL);
+            offscreen::draw(&window);
+            offscreen::click(&window, 836.0, 337.0);
+            assert_eq!(offscreen::take_clipboard(), "spectral version\nand more");
+
+            dismiss(&ui);
+            ui.set_diagnostics_text(SharedString::new());
+            ui.set_show_help(true);
+            offscreen::draw(&window);
+            offscreen::click(&window, 293.0, 600.0);
+            assert_eq!(offscreen::take_clipboard(), "spectral version\nand more");
         }
 
         /// Twelve microphones are twice what the list can show.
