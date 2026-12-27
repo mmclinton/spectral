@@ -660,8 +660,8 @@ fn print_status(out: &mut Output<impl Write>, state: &DaemonState) {
     }
 }
 
-/// Whether an application has the virtual mic open, or `None` when the
-/// daemon cannot tell.
+/// Whether anything has the virtual mic open, or `None` when the daemon
+/// cannot tell.
 fn describe_use(state: &DaemonState) -> Option<&'static str> {
     Some(match (state.in_use?, state.status) {
         (true, _) => "yes",

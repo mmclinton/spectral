@@ -149,9 +149,10 @@ pub struct DaemonState {
     /// mic as active, which it is.
     #[serde(default)]
     pub capture_detached: bool,
-    /// Whether an application has the virtual mic open. Without one the
-    /// pipeline is idle, which `status` does not show. `None` from a daemon
-    /// that predates the field.
+    /// Whether anything has the virtual mic open, the voice test's recorder
+    /// included. When nothing does, the pipeline is idle, although the
+    /// `status` field still says Active. `None` from a daemon that predates
+    /// the field.
     pub in_use: Option<bool>,
     /// Whether a voice-test recording is running. The GUI drives its own
     /// recording display optimistically, so without this it keeps showing a

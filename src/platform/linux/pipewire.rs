@@ -591,7 +591,7 @@ impl NativeAudioPipeline {
         self.detached.load(Ordering::SeqCst)
     }
 
-    /// Whether an application has the mic open.
+    /// Whether anything has the mic open.
     pub fn is_in_use(&self) -> bool {
         self.in_use.load(Ordering::SeqCst)
     }
@@ -913,8 +913,8 @@ fn run_pipeline(
     let feed_format_state = format_state.clone();
     let _feed_listener = feed_stream
         .add_local_listener_with_user_data(feed_data)
-        // The link group stops the feed whenever nothing reads the mic, so it
-        // streams only while something does.
+        // `node.passive` lets PipeWire stop the feed whenever nothing reads the
+        // mic, so it streams only while something does. See `LINK_GROUP`.
         .state_changed(move |stream, _data, _old, new| match new {
             StreamState::Error(msg) => {
                 record_failure(&feed_failure, format!("feed stream error: {msg}"));
