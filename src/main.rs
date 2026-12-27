@@ -303,10 +303,81 @@ impl StagedSettings {
     }
 }
 
-/// What a switch should show after the daemon reported `reported`: that, or
+/// What a control should show after the daemon reported `reported`: that, or
 /// the user's own `staged` value when it is an edit they have yet to apply.
-fn unless_edited(staged: bool, applied: bool, reported: bool) -> bool {
+fn unless_edited<T: PartialEq>(staged: T, applied: T, reported: T) -> T {
     if staged == applied { reported } else { staged }
+}
+
+/// [`unless_edited`] for the source list, whose rows are only indices. No
+/// selection is never an edit, because a row cannot be deselected: the
+/// daemon's device was missing from the list, and may be back in it.
+fn selection_unless_edited(
+    staged: i32,
+    devices: &[AudioDevice],
+    applied_node_name: &std::cell::RefCell<Option<String>>,
+    reported_node_name: Option<&str>,
+) -> i32 {
+    if staged < 0 || device_matches_applied(staged, devices, applied_node_name) {
+        selection_for_node_name(devices, reported_node_name)
+    } else {
+        staged
+    }
+}
+
+/// Bring the window in step with the settings the daemon reports: `applied`
+/// takes all of them, and so does every control without a pending edit.
+/// Enable sends every control, so one left on an old value would overwrite
+/// a setting the user never touched here, and with the mic off no chip
+/// would warn of it.
+fn follow_daemon(
+    ui: &MainWindow,
+    devices: &[AudioDevice],
+    applied: &AppliedSettings,
+    last_valid_mic_name: &std::cell::RefCell<String>,
+    state: &DaemonState,
+) {
+    let staged = StagedSettings::read_from(ui);
+
+    ui.set_selected_input_index(selection_unless_edited(
+        staged.device_index,
+        devices,
+        &applied.device_node_name,
+        state.device_node_name.as_deref(),
+    ));
+    applied
+        .device_node_name
+        .borrow_mut()
+        .clone_from(&state.device_node_name);
+
+    // A rejected keystroke is in the field until its revert runs, but it
+    // never equals the applied name, so it is not taken for a valid one.
+    if staged.mic_name.as_str() == applied.mic_name.borrow().as_str() {
+        ui.set_mic_name_text(state.mic_name.as_str().into());
+        last_valid_mic_name.borrow_mut().clone_from(&state.mic_name);
+    }
+    applied.mic_name.borrow_mut().clone_from(&state.mic_name);
+
+    ui.set_slider_value(unless_edited(
+        staged.threshold,
+        applied.threshold.replace(state.threshold),
+        state.threshold,
+    ));
+    ui.set_rumble_filter(unless_edited(
+        staged.rumble_filter,
+        applied.rumble_filter.replace(state.rumble_filter),
+        state.rumble_filter,
+    ));
+    ui.set_auto_level(unless_edited(
+        staged.auto_level,
+        applied.auto_level.replace(state.auto_level),
+        state.auto_level,
+    ));
+    ui.set_system_default(unless_edited(
+        staged.system_default,
+        applied.system_default.replace(state.system_default),
+        state.system_default,
+    ));
 }
 
 /// Chip labels for every staged setting that diverges from the applied ones,
@@ -612,6 +683,11 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         move || {
             let devices = devices.borrow();
             if let Some(ui) = ui_weak.upgrade() {
+                // The last poll can be a second old, which is long enough
+                // for the controls below to send a setting back to what it
+                // was before another client changed it.
+                ui.invoke_poll_daemon_state();
+
                 let idx = ui.get_selected_input_index();
                 let threshold = ui.get_slider_value();
                 let rumble_filter = ui.get_rumble_filter();
@@ -892,6 +968,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         let current_status = current_status.clone();
         let last_daemon_error = last_daemon_error.clone();
         let last_daemon_state = last_daemon_state.clone();
+        let last_valid = last_valid_mic_name.clone();
         let showing_reconnect = showing_reconnect.clone();
         let launch_failure = launch_failure.clone();
         move || {
@@ -920,30 +997,10 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         ui.set_is_playing_filtered(state.is_playing_filtered);
 
                         // Another client (the CLI) can change settings while
-                        // this window is open; the applied cache must track
-                        // daemon truth or the chips diff against stale
-                        // values and Apply silently reverts the other
-                        // client's change. Staged UI properties are not
-                        // written from here — the chips carry the drift —
-                        // except for the system default switch, below.
-                        if *applied.device_node_name.borrow() != state.device_node_name {
-                            *applied.device_node_name.borrow_mut() = state.device_node_name.clone();
-                        }
-                        applied.threshold.set(state.threshold);
-                        applied.rumble_filter.set(state.rumble_filter);
-                        applied.auto_level.set(state.auto_level);
-                        // The chips are hidden while the mic is off, so a stale
-                        // switch would go unnoticed, and enabling with it
-                        // would move the system's default input.
-                        ui.set_system_default(unless_edited(
-                            ui.get_system_default(),
-                            applied.system_default.get(),
-                            state.system_default,
-                        ));
-                        applied.system_default.set(state.system_default);
-                        if *applied.mic_name.borrow() != state.mic_name {
-                            *applied.mic_name.borrow_mut() = state.mic_name.clone();
-                        }
+                        // this window is open, and a daemon that was
+                        // unreachable at launch reports them here for the
+                        // first time.
+                        follow_daemon(&ui, &devices.borrow(), &applied, &last_valid, &state);
 
                         if state.status != current_status.get() {
                             current_status.set(state.status);
@@ -1153,12 +1210,40 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_follows_the_daemon_until_the_user_edits_it() {
-        for reported in [true, false] {
-            for value in [true, false] {
-                assert_eq!(unless_edited(value, value, reported), reported);
-                assert_eq!(unless_edited(value, !value, reported), value);
-            }
+    fn a_control_follows_the_daemon_until_the_user_edits_it() {
+        for (staged, applied, reported, shown) in [
+            (50, 50, 50, 50),
+            (50, 50, 70, 70),
+            (30, 50, 50, 30),
+            (30, 50, 70, 30),
+            (70, 50, 70, 70),
+        ] {
+            assert_eq!(
+                unless_edited(staged, applied, reported),
+                shown,
+                "staged {staged}, applied {applied}, reported {reported}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_selection_follows_the_daemon_until_the_user_picks_another_row() {
+        let devices = [device(10, "A"), device(20, "B"), device(30, "C")];
+        for (staged, applied, reported, shown, case) in [
+            (0, Some("node.A"), Some("node.A"), 0, "nothing changed"),
+            (0, Some("node.A"), Some("node.B"), 1, "another client moved"),
+            (2, Some("node.A"), Some("node.B"), 2, "the user's own pick"),
+            (0, None, None, 0, "picked before any device was enabled"),
+            (-1, None, Some("node.B"), 1, "first answer after the launch"),
+            (-1, Some("node.B"), Some("node.B"), 1, "back in the list"),
+            (0, Some("node.A"), Some("node.Gone"), -1, "not in the list"),
+        ] {
+            let applied = std::cell::RefCell::new(applied.map(str::to_string));
+            assert_eq!(
+                selection_unless_edited(staged, &devices, &applied, reported),
+                shown,
+                "{case}"
+            );
         }
     }
 
