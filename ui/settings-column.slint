@@ -26,7 +26,7 @@ export component SettingsColumn inherits Rectangle {
 
     // Every setting fits at the window's minimum height, without scrolling.
     // `roomy` is the height that holds everything at full size. Below it the
-    // "Voice processing" heading goes, which puts the rows back at full size
+    // "Voice Processing" heading goes, which puts the rows back at full size
     // until the last few dozen pixels, and those come out of the rows. Height
     // to spare widens the gaps around the first row, up to a point.
     private property <length> roomy: Theme.u(356);
@@ -48,7 +48,7 @@ export component SettingsColumn inherits Rectangle {
         x: 0px;
         y: Theme.u(23);
         height: Theme.u(20);
-        text: "Virtual mic name";
+        text: "Virtual Mic Name";
         font-size: Theme.font_label;
         font-weight: 600;
     }
@@ -129,7 +129,7 @@ export component SettingsColumn inherits Rectangle {
                 vertical-alignment: center;
 
                 accessible-role: text-input;
-                accessible-label: "Virtual mic name";
+                accessible-label: "Virtual Mic Name";
                 accessible-description: "Letters, digits, - and _, up to \{root.mic_name_max}";
                 accessible-value: self.text;
 
@@ -188,7 +188,7 @@ export component SettingsColumn inherits Rectangle {
         y: root.default_y;
         width: parent.width;
         height: root.row_height;
-        label: "System default mic";
+        label: "System Default Mic";
         hint: "For apps set to Default.";
         was: root.was_system_default;
         checked <=> root.system_default;
@@ -201,7 +201,7 @@ export component SettingsColumn inherits Rectangle {
         x: 0px;
         y: root.heading_y;
         height: Theme.u(22);
-        text: "Voice processing";
+        text: "Voice Processing";
         font-size: Theme.font_label;
         font-weight: 600;
     }
@@ -211,7 +211,7 @@ export component SettingsColumn inherits Rectangle {
         y: root.rumble_y;
         width: parent.width;
         height: root.row_height;
-        label: "Rumble filter";
+        label: "Rumble Filter";
         hint: "Cuts desk thumps and low hum.";
         was: root.was_rumble_filter;
         checked <=> root.rumble_filter;
@@ -225,7 +225,7 @@ export component SettingsColumn inherits Rectangle {
         y: root.rumble_y + root.row_height + Theme.u(8);
         width: parent.width;
         height: root.row_height;
-        label: "Auto level";
+        label: "Auto Level";
         hint: "Keeps your voice steady.";
         was: root.was_auto_level;
         checked <=> root.auto_level;

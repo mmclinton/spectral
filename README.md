@@ -32,7 +32,7 @@ Spectral installs through Nix, from the flake in this repository or as `spectral
 3. Adjust the voice threshold: higher values gate more strictly on voice activity
 4. Optionally turn on the rumble filter or auto level
 5. Click "Turn on" to create the virtual mic
-6. Select the virtual mic in your application by its name (default "Spectral-Mic"), or turn on "System default mic" so that applications which follow your system's default input use it
+6. Select the virtual mic in your application by its name (default "Spectral-Mic"), or turn on "System Default Mic" so that applications which follow your system's default input use it
 
 While the virtual mic is on, changed settings wait until you click "Apply". The window marks each one with the value it had.
 

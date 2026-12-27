@@ -24,7 +24,7 @@ export component ThresholdBand inherits Rectangle {
         x: Theme.u(28);
         y: Theme.u(21);
         height: Theme.u(24);
-        text: "Voice threshold";
+        text: "Voice Threshold";
         font-size: Theme.font_heading;
         font-weight: 600;
     }
@@ -44,7 +44,7 @@ export component ThresholdBand inherits Rectangle {
         y: Theme.u(44);
         width: parent.width - Theme.u(56);
         height: Theme.u(44);
-        label: "Voice threshold";
+        label: "Voice Threshold";
         value <=> root.value;
         changed(value) => {
             root.threshold_changed(value);
@@ -65,7 +65,7 @@ export component ThresholdBand inherits Rectangle {
         y: Theme.u(14);
         width: Theme.u(64);
         height: Theme.u(38);
-        label: "Voice threshold";
+        label: "Voice Threshold";
         value <=> root.value;
         changed(value) => {
             root.threshold_changed(value);

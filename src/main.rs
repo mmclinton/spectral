@@ -460,7 +460,7 @@ impl ChangedSettings {
             ("Name", &self.mic_name),
             ("Default", &self.system_default),
             ("Rumble", &self.rumble_filter),
-            ("Auto level", &self.auto_level),
+            ("Auto Level", &self.auto_level),
         ]
         .into_iter()
         .filter_map(|(label, was)| was.as_ref().map(|_| label))
@@ -1362,7 +1362,7 @@ mod tests {
             ),
             (
                 staged(0, 50, "Spectral-Mic", false, false),
-                "Auto level",
+                "Auto Level",
                 ChangedSettings {
                     auto_level: was("on"),
                     ..Default::default()
@@ -1392,7 +1392,7 @@ mod tests {
                 "Name",
                 "Default",
                 "Rumble",
-                "Auto level"
+                "Auto Level"
             ]
         );
     }
