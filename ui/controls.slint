@@ -35,6 +35,14 @@ export component Pressable {
 
     forward-focus: scope;
 
+    // A disabled scope does not hear that the focus moved on, and would
+    // claim to have it from then on.
+    changed enabled => {
+        if (!root.enabled) {
+            root.by_keyboard = false;
+        }
+    }
+
     scope := FocusScope {
         width: 100%;
         height: 100%;

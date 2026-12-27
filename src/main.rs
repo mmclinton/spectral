@@ -2016,6 +2016,44 @@ mod tests {
             assert_eq!(jumps.count(), 1, "{text_widths:?}");
         }
 
+        /// Apply and Reset turn themselves off when they work.
+        #[test]
+        fn a_button_that_turned_itself_off_gives_up_its_focus_border() {
+            let (ui, window) = open();
+            let changes = |labels: &[&str]| {
+                let rows: Vec<SharedString> = labels.iter().map(|&l| l.into()).collect();
+                ModelRc::new(Rc::new(VecModel::from(rows)))
+            };
+            ui.set_input_devices(device_list_model(&[device(10, "A")]));
+            ui.set_selected_input_index(0);
+            ui.set_mic_enabled(true);
+            ui.set_unsaved_changes(changes(&["Threshold"]));
+            ui.on_enable_clicked({
+                let ui_weak = ui.as_weak();
+                move || ui_weak.unwrap().set_unsaved_changes(ModelRc::default())
+            });
+            let apply_has_border = || {
+                let frame = offscreen::draw(&window);
+                (695..760).any(|y| {
+                    (700..920).any(|x| {
+                        let pixel = frame[y * 920 + x];
+                        [pixel.red, pixel.green, pixel.blue] == [0x88, 0xAF, 0xA2]
+                    })
+                })
+            };
+
+            offscreen::draw(&window);
+            // Apply is the last control, so going backward reaches it first.
+            offscreen::press(&window, Key::Backtab);
+            assert!(apply_has_border());
+            offscreen::press(&window, Key::Return);
+            offscreen::draw(&window);
+            offscreen::press(&window, Key::Tab);
+            assert!(!apply_has_border(), "disabled");
+            ui.set_unsaved_changes(changes(&["Threshold"]));
+            assert!(!apply_has_border(), "enabled again");
+        }
+
         #[test]
         fn a_threshold_that_was_deleted_is_never_used() {
             let (ui, window) = open();
