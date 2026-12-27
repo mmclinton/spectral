@@ -2,9 +2,9 @@
 //! names, and pointing the session manager's default source at the mic.
 //! Each query opens its own short-lived PipeWire connection.
 
-use crate::state::{AudioDevice, lock_or_recover};
+use crate::state::AudioDevice;
 use pipewire as pw;
-use pw::core::PW_ID_CORE;
+use pw::core::{CoreRc, PW_ID_CORE};
 use pw::metadata::Metadata;
 use pw::node::{Node, NodeListener};
 use pw::properties::PropertiesBox;
@@ -16,7 +16,6 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::error::Error;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 /// Channel count when the node doesn't say: stereo, matching PipeWire's
 /// own default for unconfigured audio.
@@ -236,94 +235,116 @@ pub fn get_node_details(node_id: u32) -> Result<(String, u32), Box<dyn Error>> {
         .ok_or_else(|| format!("No Audio/Source node with id {node_id}").into())
 }
 
+/// A transient connection to the session manager's "default" metadata, which
+/// names the default input.
+struct DefaultMetadata {
+    metadata: Metadata,
+    _core_listener: pw::core::Listener,
+    core: CoreRc,
+    mainloop: MainLoopRc,
+    pending: Rc<RefCell<Option<AsyncSeq>>>,
+    error: Rc<RefCell<Option<String>>>,
+}
+
+impl DefaultMetadata {
+    fn connect() -> Result<Self, Box<dyn Error>> {
+        let mainloop = MainLoopRc::new(None)?;
+        let context = ContextRc::new(&mainloop, None)?;
+        let core = context.connect_rc(Some(super::manager_client_properties()))?;
+        let registry = core.get_registry_rc()?;
+
+        let found = Rc::new(RefCell::new(None::<GlobalObject<PropertiesBox>>));
+        let found_global = found.clone();
+        let _reg_listener = registry
+            .add_listener_local()
+            .global(move |global| {
+                if global.type_ == ObjectType::Metadata
+                    && let Some(props) = &global.props
+                    && props.get("metadata.name") == Some("default")
+                {
+                    *found_global.borrow_mut() = Some(global.to_owned());
+                }
+            })
+            .register();
+
+        let pending = Rc::new(RefCell::new(None::<AsyncSeq>));
+        let error = Rc::new(RefCell::new(None::<String>));
+        let loop_done = mainloop.clone();
+        let pending_done = pending.clone();
+        // Without an error path out of the loop, a connection that dies
+        // mid-roundtrip hangs this thread forever.
+        let loop_err = mainloop.clone();
+        let error_err = error.clone();
+        let core_listener = core
+            .add_listener_local()
+            .done(move |id, seq| {
+                if id == PW_ID_CORE && *pending_done.borrow() == Some(seq) {
+                    *pending_done.borrow_mut() = None;
+                    loop_done.quit();
+                }
+            })
+            .error(move |id, _seq, res, message| {
+                let mut slot = error_err.borrow_mut();
+                if slot.is_none() {
+                    *slot = Some(format!("PipeWire error on object {id}: {res} {message}"));
+                }
+                loop_err.quit();
+            })
+            .register();
+
+        roundtrip(&core, &mainloop, &pending, &error)?;
+        let global = found
+            .borrow_mut()
+            .take()
+            .ok_or("no \"default\" metadata object found (is a session manager running?)")?;
+        let metadata: Metadata = registry.bind(&global)?;
+
+        Ok(Self {
+            metadata,
+            _core_listener: core_listener,
+            core,
+            mainloop,
+            pending,
+            error,
+        })
+    }
+
+    fn roundtrip(&self) -> Result<(), Box<dyn Error>> {
+        roundtrip(&self.core, &self.mainloop, &self.pending, &self.error)
+    }
+
+    /// Set the configured default input, flushed before this returns.
+    fn configure(&self, node_name: &str) -> Result<(), Box<dyn Error>> {
+        self.metadata.set_property(
+            0,
+            "default.configured.audio.source",
+            Some("Spa:String:JSON"),
+            Some(&serde_json::json!({ "name": node_name }).to_string()),
+        );
+        self.roundtrip()
+    }
+}
+
+/// Run the loop until PipeWire has answered everything sent so far.
+fn roundtrip(
+    core: &CoreRc,
+    mainloop: &MainLoopRc,
+    pending: &RefCell<Option<AsyncSeq>>,
+    error: &RefCell<Option<String>>,
+) -> Result<(), Box<dyn Error>> {
+    *pending.borrow_mut() = Some(core.sync(0)?);
+    mainloop.run();
+    match error.borrow_mut().take() {
+        Some(msg) => Err(msg.into()),
+        None => Ok(()),
+    }
+}
+
 /// Point the configured default input at `node_name` — the persisted
 /// equivalent of `wpctl set-default`. WirePlumber stores the value and
 /// re-applies it whenever a node with that name (re)appears.
 pub fn set_default_source(node_name: &str) -> Result<(), Box<dyn Error>> {
-    let mainloop = MainLoopRc::new(None)?;
-    let context = ContextRc::new(&mainloop, None)?;
-    let core = context.connect(Some(super::manager_client_properties()))?;
-    let registry = core.get_registry()?;
-
-    // Rc, not Arc: the proxy global is !Send and never leaves this thread.
-    let metadata_global =
-        std::rc::Rc::new(std::cell::RefCell::new(None::<GlobalObject<PropertiesBox>>));
-    let global_clone = metadata_global.clone();
-
-    let _reg_listener = registry
-        .add_listener_local()
-        .global(move |global| {
-            if global.type_ == ObjectType::Metadata
-                && let Some(props) = &global.props
-                && props.get("metadata.name") == Some("default")
-            {
-                *global_clone.borrow_mut() = Some(global.to_owned());
-            }
-        })
-        .register();
-
-    let pending = Arc::new(Mutex::new(None::<AsyncSeq>));
-    let loop_clone = mainloop.clone();
-    let pending_clone = pending.clone();
-
-    // Without an error path out of the loop, a connection that dies
-    // mid-roundtrip hangs this thread forever.
-    let error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let error_clone = error.clone();
-    let error_loop = mainloop.clone();
-
-    let _core_listener = core
-        .add_listener_local()
-        .done(move |id, seq| {
-            if id == PW_ID_CORE {
-                let mut p = lock_or_recover(&pending_clone);
-                if let Some(val) = *p
-                    && val == seq
-                {
-                    *p = None;
-                    loop_clone.quit();
-                }
-            }
-        })
-        .error(move |id, _seq, res, message| {
-            let mut slot = lock_or_recover(&error_clone);
-            if slot.is_none() {
-                *slot = Some(format!("PipeWire error on object {id}: {res} {message}"));
-            }
-            error_loop.quit();
-        })
-        .register();
-
-    // Roundtrip 1: enumerate the globals so the session manager's "default"
-    // metadata object is discovered.
-    *lock_or_recover(&pending) = Some(core.sync(0)?);
-    mainloop.run();
-
-    if let Some(msg) = lock_or_recover(&error).take() {
-        return Err(msg.into());
-    }
-
-    let global = metadata_global
-        .borrow_mut()
-        .take()
-        .ok_or("no \"default\" metadata object found (is a session manager running?)")?;
-    let metadata: Metadata = registry.bind(&global)?;
-    metadata.set_property(
-        0,
-        "default.configured.audio.source",
-        Some("Spa:String:JSON"),
-        Some(&serde_json::json!({ "name": node_name }).to_string()),
-    );
-
-    // Roundtrip 2: flush the write before the connection drops.
-    *lock_or_recover(&pending) = Some(core.sync(0)?);
-    mainloop.run();
-
-    if let Some(msg) = lock_or_recover(&error).take() {
-        return Err(msg.into());
-    }
-
-    Ok(())
+    DefaultMetadata::connect()?.configure(node_name)
 }
 
 /// Resolve an `Audio/Source` node's current registry id and true channel
