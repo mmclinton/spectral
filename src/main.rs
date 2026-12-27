@@ -921,6 +921,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         // footer goes stale.
                         refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
                         clear_error(&ui_weak);
+                        ui.set_device_refreshes(ui.get_device_refreshes().wrapping_add(1));
                     }
                     Err(e) => {
                         eprintln!("Failed to refresh devices: {e}");
@@ -1908,6 +1909,27 @@ mod tests {
                 ui.set_mic_name_text("x".repeat(MIC_NAME_MAX_LEN).into());
                 offscreen::click(&window, POWER.0, POWER.1);
                 assert_eq!(enables.get(), 1, "a name of the full length is fine");
+            }
+        }
+
+        #[test]
+        fn a_refresh_shows_for_a_moment_even_when_the_list_stays_the_same() {
+            let (ui, window) = open();
+            ui.set_input_devices(device_list_model(&[device(10, "A")]));
+            let frame = || -> Vec<[u8; 3]> {
+                let pixels = offscreen::draw(&window);
+                pixels.iter().map(|p| [p.red, p.green, p.blue]).collect()
+            };
+            let before = frame();
+
+            for refreshes in 1..=2 {
+                ui.set_device_refreshes(refreshes);
+                assert!(frame() != before, "nothing showed");
+                offscreen::wait(2);
+                // Without a frame in between, the fade would only start now.
+                frame();
+                offscreen::wait(1);
+                assert!(frame() == before, "it stayed");
             }
         }
 

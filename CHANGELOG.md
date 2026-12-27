@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - The window has been redesigned. A large On, Off or Reconnecting at the top says how the virtual mic is doing, next to the microphone that feeds it, with one button to turn it on or off. The settings are in two columns below, the voice test and the list of changes at the bottom, and everything fits the smallest window without scrolling. In a larger window the whole interface grows with it.
 - A virtual mic name that is too long, or has a character that is not allowed, now stays in the field as you typed it. The window marks what is wrong and waits for you to fix it before the name can be used. Before, the character appeared for a moment and was then taken back.
+- "Refresh" now shows that it worked, also when the list of microphones is still the same.
 - Errors open in the window itself, with the full message and the diagnostic text, in place of the "Error" chip you had to click. "Dismiss" puts one away until it happens again.
 - The Help view opens inside the window, is much shorter and says what each setting does for you, without the signal-processing figures. Those are in docs/ARCHITECTURE.md.
 - The whole window can be used from the keyboard: Tab now also reaches the links and the microphone list, where the arrow keys choose. The focus border shows only when you use the keyboard.

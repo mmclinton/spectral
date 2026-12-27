@@ -90,10 +90,44 @@ export component SourcePanel inherits Rectangle {
     in property <string> disconnected_name;
     // The applied device, when another one is selected.
     in property <string> was;
+    // Goes up by one each time the devices have been listed again.
+    in property <int> refreshes;
 
     callback selection_changed(int);
     callback refresh_clicked();
     callback device_help_clicked();
+
+    // Listing the devices takes a few milliseconds and rarely changes the
+    // list, so a click would look like it did nothing. The list blinks, and
+    // the button says that it worked for as long as that takes to read.
+    private property <bool> blinks: false;
+    private property <bool> says_refreshed: false;
+    private property <float> list_opacity: root.blinks ? 0.2 : 1;
+    animate list_opacity { duration: root.blinks ? 0ms : 250ms; easing: ease-out; }
+
+    changed refreshes => {
+        root.blinks = true;
+        root.says_refreshed = true;
+        // For a click during the last confirmation. Does nothing otherwise.
+        blink.restart();
+        confirmation.restart();
+    }
+
+    blink := Timer {
+        interval: 80ms;
+        running: root.blinks;
+        triggered => {
+            root.blinks = false;
+        }
+    }
+
+    confirmation := Timer {
+        interval: 1500ms;
+        running: root.says_refreshed;
+        triggered => {
+            root.says_refreshed = false;
+        }
+    }
 
     function select(index: int) {
         if (index != root.current_index && index >= 0 && index < root.devices.length) {
@@ -135,9 +169,10 @@ export component SourcePanel inherits Rectangle {
     refresh := AppButton {
         x: parent.width - self.width;
         y: Theme.u(17);
-        width: self.label_width + Theme.u(26);
+        // Holds either label, so nothing moves when they swap.
+        width: Math.max(self.label_width, longest_label.preferred-width) + Theme.u(26);
         height: Theme.u(32);
-        text: "Refresh";
+        text: root.says_refreshed ? "Refreshed" : "Refresh";
         font_weight: 500;
         // With nothing to choose from, this is the one thing left to do.
         filled: root.devices.length == 0;
@@ -145,6 +180,12 @@ export component SourcePanel inherits Rectangle {
         clicked => {
             root.refresh_clicked();
         }
+    }
+
+    longest_label := TextLine {
+        visible: false;
+        text: "Refreshed";
+        font-weight: 500;
     }
 
     Rectangle {
@@ -200,6 +241,7 @@ export component SourcePanel inherits Rectangle {
                 width: parent.width - 2px;
                 height: parent.height - 2px;
                 content_height: rows.preferred-height;
+                opacity: root.list_opacity;
 
                 rows := VerticalLayout {
                     x: 0px;
@@ -247,6 +289,7 @@ export component SourcePanel inherits Rectangle {
         }
 
         if root.devices.length == 0: TextLine {
+            opacity: root.list_opacity;
             x: Theme.u(15);
             y: Theme.u(15);
             height: Theme.u(22);
@@ -256,6 +299,7 @@ export component SourcePanel inherits Rectangle {
         }
 
         if root.devices.length == 0: TextLine {
+            opacity: root.list_opacity;
             x: Theme.u(15);
             y: Theme.u(37);
             height: Theme.u(20);

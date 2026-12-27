@@ -55,6 +55,8 @@ export component MainWindow inherits Window {
     in-out property <bool> show_device_help: false;
     in property <string> diagnostics_text;
     in-out property <[string]> unsaved_changes;
+    // Goes up by one each time the microphones have been listed again.
+    in property <int> device_refreshes;
 
     // What the daemon runs, which the controls may have moved on from.
     in property <string> live_input_name;
@@ -208,6 +210,7 @@ export component MainWindow inherits Window {
         current_index <=> root.selected_input_index;
         disconnected_name: root.mic_enabled && root.reconnecting ? root.live_input_name : "";
         was: root.mic_enabled ? root.was_input : "";
+        refreshes: root.device_refreshes;
         selection_changed(index) => {
             root.selected_input_index_changed(index);
         }
