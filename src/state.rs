@@ -50,9 +50,8 @@ pub enum Status {
 }
 
 /// The daemon's shared state, shared as a whole behind one
-/// `Arc<AppState>`. Each field carries its own lock (or is atomic, for the
-/// values the real-time audio path reads) so threads contend per value,
-/// never on one big lock.
+/// `Arc<AppState>`. Each field carries its own lock or is atomic, so threads
+/// contend per value, never on one big lock.
 pub struct AppState {
     /// Current lifecycle state of the virtual mic.
     pub status: Mutex<Status>,

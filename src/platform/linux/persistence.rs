@@ -290,9 +290,10 @@ mod tests {
         assert!(!new_install.system_default);
     }
 
-    /// The other half: an older version must survive a file a newer one
-    /// wrote, which holds only while `PersistedState` stays free of
-    /// `deny_unknown_fields`. Downgrades are the case nobody tests by hand.
+    /// The other half of the schema contract: an older version must survive a
+    /// file a newer one wrote, which holds only while `PersistedState` stays
+    /// free of `deny_unknown_fields`. Downgrades are the case nobody tests by
+    /// hand.
     #[test]
     fn keys_from_a_newer_version_are_ignored() {
         let with_a_key_we_do_not_know =

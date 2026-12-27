@@ -43,6 +43,7 @@ Under `$XDG_STATE_HOME/spectral/recordings`, which is `~/.local/state/spectral/r
 
 ## Known limitations
 
+- After you turn "System default" off, your previous input stays the default as if you had picked it in your sound settings, so a headset you plug in later no longer becomes the default by itself. If you unplug that input while Spectral is on, the virtual mic can become the default again. Picking an input in your sound settings fixes either one.
 - Channel handling is validated for mono and stereo inputs only; the multi-channel path described above is untested. Bluetooth microphones work — validated with AirPods Pro 2 — but no other Bluetooth device or codec has been tried.
 - WirePlumber 0.4, which Ubuntu 24.04 ships, can switch a Bluetooth headset back to its music profile while Spectral is idle. The headset's microphone then disappears, and Spectral turns off after 30 seconds without it. Choosing the headset's call profile in your sound settings before you enable Spectral should prevent this.
 - Voice-test recordings are not restored in the UI after relaunching the GUI.

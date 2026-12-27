@@ -186,7 +186,8 @@ fn version(build: &Build, target: &Target, image: &str, report: &mut Report) {
 /// Whether the package does its job: with PipeWire, WirePlumber and a test
 /// tone in the container, `enable` brings up a virtual mic that is linked at
 /// both ends, idles while nothing records from it, delivers sound when
-/// something does, and is the default source only while that setting is on.
+/// something does, and is the default source only while `--system-default`
+/// is on.
 fn mic(target: &Target, image: &str, report: &mut Report) {
     let step = "creates the virtual mic";
     let options = [&["--rm"][..], target.podman_options].concat();

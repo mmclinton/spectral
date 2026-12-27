@@ -1,5 +1,5 @@
 //! PipeWire registry queries: enumerating input sources, resolving node
-//! names, and pointing the session manager's default source at the mic.
+//! names, and setting or handing back the session manager's default source.
 //! Each query opens its own short-lived PipeWire connection.
 
 use crate::state::AudioDevice;

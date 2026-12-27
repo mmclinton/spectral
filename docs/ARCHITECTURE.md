@@ -127,9 +127,9 @@ A pause must not carry audio over to the next listener. When the capture stream 
 
 With the `system_default` setting on, `VirtualMic::create` configures the new mic as the default input. It is off for a new install, and on for a settings file or a daemon from before the setting existed, when enabling always did this (`system_default_before_it_was_a_setting`). With it off the daemon leaves the default alone, so a user who picks the virtual mic in their sound settings keeps it.
 
-The switch from on to off is the exception, because WirePlumber remembers every input that was configured as the default, most recent first, and uses the first one present. A mic that merely stops configuring itself takes the default again each time it appears. So `handle_enable` calls `hand_back_default_source` once, between stopping the old mic and creating the new one: while neither exists WirePlumber falls back to the previous input, and that is what gets configured. If something else has been configured since, nothing changes. The metadata key is never removed, since WirePlumber answers that by erasing the whole history.
+The switch from on to off is the exception, because WirePlumber remembers every input that was configured as the default, most recent first, and uses the first one present. A mic that merely stops configuring itself takes the default again each time it appears. So `handle_enable` calls `hand_back_default_source` once, between stopping the old mic and creating the new one: while neither exists WirePlumber falls back to the previous input, and that is what gets configured. If something else has been configured since, nothing changes. If the hand-back fails, the setting stays on, so that turning it off again retries it. The metadata key is never removed, since WirePlumber answers that by erasing the whole history.
 
-The mic stays in that history behind the input that replaced it, so it still becomes the default when that input and any configured more recently are unplugged.
+The mic stays in that history behind the input that replaced it, so it still becomes the default when that input and any configured more recently are unplugged. The hand-back also counts as a choice: a default that WirePlumber had been picking by priority is configured from then on, and a better input plugged in later no longer takes over by itself.
 
 ## Losing the capture device
 
@@ -220,7 +220,7 @@ Device ids are scoped to one PipeWire server instance, so the daemon also rememb
 | `src/platform/linux/pipewire.rs` | `NativeAudioPipeline`: the pipeline thread, capture and feed streams, virtual mic node, link, and reconnect window. |
 | `src/platform/linux/audio_processor.rs` | `AudioProcessor` (the per-frame chain) and `VirtualMic` (lifecycle of the mic). |
 | `src/platform/linux/stages/` | The individual DSP stages: `highpass.rs`, `leveler.rs`, `gate.rs`. |
-| `src/platform/linux/audio_devices.rs` | PipeWire registry queries: enumerate inputs, resolve node names, set the default source. |
+| `src/platform/linux/audio_devices.rs` | PipeWire registry queries: enumerate inputs, resolve node names, set or hand back the default source. |
 | `src/platform/linux/ipc.rs` | Unix-socket JSON IPC: `DaemonServer`, `DaemonClient`, commands, state. |
 | `src/platform/linux/persistence.rs` | XDG TOML persistence and the on-disk recording locations. |
 | `src/platform/linux/recorder.rs` | `NativeRecorder` and `NativePlayer`, the voice test's PipeWire recorder and player. |
