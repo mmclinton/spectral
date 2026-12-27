@@ -46,9 +46,9 @@ export component MainWindow inherits Window {
     in-out property <bool> is_playing_filtered: false;
     in-out property <int> recording_countdown: 0;
     in-out property <string> error_text: "";
-    // The error the user has dismissed. error_text keeps it, because the
+    // The errors the user has dismissed. error_text keeps them, because the
     // poll takes an empty one as a cue to show a standing error again.
-    in-out property <string> dismissed_error: "";
+    in-out property <[string]> dismissed_errors;
     in-out property <bool> mic_enabled: false;
     in-out property <bool> reconnecting: false;
     in-out property <bool> show_help: false;
@@ -95,6 +95,9 @@ export component MainWindow inherits Window {
     callback stop_filtered();
     callback poll_daemon_state();
     callback diagnostics_requested();
+    callback dismiss_error();
+    // Whether the list has the error. Slint cannot search one.
+    pure callback is_dismissed([string], string) -> bool;
 
     // Always-on daemon reconcile: 1s heartbeat, 250ms while playback
     // glyphs need snappy updates
@@ -140,7 +143,7 @@ export component MainWindow inherits Window {
         Theme.text_scale = root.wanted_scale == root.largest_scale ? root.largest_scale : 1;
     }
 
-    out property <string> shown_error: root.error_text == root.dismissed_error ? "" : root.error_text;
+    out property <string> shown_error: root.is_dismissed(root.dismissed_errors, root.error_text) ? "" : root.error_text;
     changed shown_error => {
         if (root.shown_error != "") {
             // An error behind a help pane would go unseen.
@@ -163,7 +166,7 @@ export component MainWindow inherits Window {
     property <length> settings_y: header.height + Theme.u(113);
     property <length> settings_height: footer.y - Theme.u(89) - root.settings_y;
 
-    function close_help() {
+    public function close_help() {
         root.show_help = false;
         root.show_device_help = false;
     }
@@ -278,7 +281,7 @@ export component MainWindow inherits Window {
             root.diagnostics_requested();
         }
         dismissed => {
-            root.dismissed_error = root.error_text;
+            root.dismiss_error();
         }
     }
 

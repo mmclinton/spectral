@@ -58,6 +58,10 @@ fn device_list_model(devices: &[AudioDevice]) -> ModelRc<InputDevice> {
     ModelRc::new(Rc::new(VecModel::from(rows)))
 }
 
+fn string_list_model(strings: Vec<SharedString>) -> ModelRc<SharedString> {
+    ModelRc::new(Rc::new(VecModel::from(strings)))
+}
+
 fn update_ui_status(ui_weak: &Weak<MainWindow>, status: Status) {
     if let Some(ui) = ui_weak.upgrade() {
         ui.set_mic_enabled(match status {
@@ -78,12 +82,23 @@ fn show_error(ui_weak: &Weak<MainWindow>, msg: &str) {
 }
 
 /// [`show_error`] for something the user just tried. It shows even when the
-/// same message was dismissed before: that dismissal was for another try.
+/// same message was dismissed before, or is behind the help already: that
+/// was about another try.
 fn report_failure(ui_weak: &Weak<MainWindow>, msg: &str) {
     if let Some(ui) = ui_weak.upgrade() {
         forget_dismissal(&ui, msg);
+        ui.invoke_close_help();
     }
     show_error(ui_weak, msg);
+}
+
+/// [`show_error`] for something every poll runs into again. Once dismissed,
+/// it stays off a line that has another message by now, which it would hide.
+fn repeat_error(ui: &MainWindow, msg: &str) {
+    let line = ui.get_error_text();
+    if line.is_empty() || !ui.invoke_is_dismissed(ui.get_dismissed_errors(), msg.into()) {
+        ui.set_error_text(msg.into());
+    }
 }
 
 fn clear_error(ui_weak: &Weak<MainWindow>) {
@@ -101,18 +116,35 @@ fn withdraw_error(ui: &MainWindow, msg: &str) {
     forget_dismissal(ui, msg);
 }
 
-fn forget_dismissal(ui: &MainWindow, msg: &str) {
-    if ui.get_dismissed_error() == msg {
-        ui.set_dismissed_error(SharedString::new());
-    }
+/// Let the user dismiss errors. Each one is remembered by itself, because a
+/// standing error can return to the line after a later one was dismissed.
+fn teach_dismissal(ui: &MainWindow) {
+    ui.on_is_dismissed(|dismissed, msg| dismissed.iter().any(|d| d == msg));
+    ui.on_dismiss_error({
+        let ui_weak = ui.as_weak();
+        move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut dismissed: Vec<_> = ui.get_dismissed_errors().iter().collect();
+                dismissed.push(ui.get_error_text());
+                ui.set_dismissed_errors(string_list_model(dismissed));
+            }
+        }
+    });
 }
 
-/// Start over after the mic was turned on or off. The daemon drops its last
-/// error at that point, so a dismissed one is a new error if it returns.
+fn forget_dismissal(ui: &MainWindow, msg: &str) {
+    let mut dismissed: Vec<_> = ui.get_dismissed_errors().iter().collect();
+    dismissed.retain(|d| d != msg);
+    ui.set_dismissed_errors(string_list_model(dismissed));
+}
+
+/// Start over after the mic was turned on or off, or a voice test started.
+/// The daemon drops its last error at that point, so a dismissed one is a
+/// new error if it returns.
 fn reset_errors(ui_weak: &Weak<MainWindow>) {
     clear_error(ui_weak);
     if let Some(ui) = ui_weak.upgrade() {
-        ui.set_dismissed_error(SharedString::new());
+        ui.set_dismissed_errors(ModelRc::default());
     }
 }
 
@@ -502,8 +534,8 @@ fn refresh_unsaved_changes(
             .zip(&labels)
             .all(|(row, label)| row.as_str() == *label);
     if !unchanged {
-        let rows: Vec<SharedString> = labels.into_iter().map(SharedString::from).collect();
-        ui.set_unsaved_changes(ModelRc::new(Rc::new(VecModel::from(rows))));
+        let rows = labels.into_iter().map(SharedString::from).collect();
+        ui.set_unsaved_changes(string_list_model(rows));
     }
     changed == ChangedSettings::default()
 }
@@ -609,6 +641,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     ui.set_input_devices(device_list_model(&filtered_devices.borrow()));
 
     teach_mic_name_rule(&ui);
+    teach_dismissal(&ui);
     ui.set_mic_name_text(daemon_state.mic_name.clone().into());
     ui.set_slider_value(daemon_state.threshold);
     ui.set_rumble_filter(daemon_state.rumble_filter);
@@ -636,10 +669,11 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     // cache there re-arms the display for a failure that recurs with the
     // identical message within one poll tick.
     let last_daemon_error = Rc::new(std::cell::RefCell::new(None::<String>));
-    // What the poll put on the error line because no daemon answered, to be
-    // withdrawn once one does. The same failure met by something the user
-    // tried is not the poll's to withdraw: it says why that did not work.
-    let unreachable_notice = Rc::new(std::cell::RefCell::new(None::<String>));
+    // Whether the last poll found no daemon, so that the next one that does
+    // takes DAEMON_UNREACHABLE off the line. Without that, the message comes
+    // from something the user tried and is not the poll's to withdraw: it
+    // says why that did not work.
+    let was_unreachable = Rc::new(std::cell::Cell::new(false));
     // The newest snapshot the poll has seen, for the diagnostics dump. A
     // launch failure fabricates a defaults-only DaemonState upstream to keep
     // the window open; seeding the cache with that would report invented
@@ -963,9 +997,9 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     ui.on_start_recording({
         let ui_weak = ui_weak.clone();
         move || {
-            if !send_simple_command(&ui_weak, DaemonCommand::StartRecording, "start recording")
-                && let Some(ui) = ui_weak.upgrade()
-            {
+            if send_simple_command(&ui_weak, DaemonCommand::StartRecording, "start recording") {
+                reset_errors(&ui_weak);
+            } else if let Some(ui) = ui_weak.upgrade() {
                 ui.set_is_recording(false);
             }
         }
@@ -981,9 +1015,9 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     ui.on_play_original({
         let ui_weak = ui_weak.clone();
         move || {
-            if !send_simple_command(&ui_weak, DaemonCommand::PlayOriginal, "play original")
-                && let Some(ui) = ui_weak.upgrade()
-            {
+            if send_simple_command(&ui_weak, DaemonCommand::PlayOriginal, "play original") {
+                reset_errors(&ui_weak);
+            } else if let Some(ui) = ui_weak.upgrade() {
                 ui.set_is_playing_original(false);
             }
         }
@@ -999,9 +1033,9 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     ui.on_play_filtered({
         let ui_weak = ui_weak.clone();
         move || {
-            if !send_simple_command(&ui_weak, DaemonCommand::PlayFiltered, "play filtered")
-                && let Some(ui) = ui_weak.upgrade()
-            {
+            if send_simple_command(&ui_weak, DaemonCommand::PlayFiltered, "play filtered") {
+                reset_errors(&ui_weak);
+            } else if let Some(ui) = ui_weak.upgrade() {
                 ui.set_is_playing_filtered(false);
             }
         }
@@ -1021,17 +1055,14 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         let current_status = current_status.clone();
         let last_daemon_error = last_daemon_error.clone();
         let last_daemon_state = last_daemon_state.clone();
-        let unreachable_notice = unreachable_notice.clone();
+        let was_unreachable = was_unreachable.clone();
         let launch_failure = launch_failure.clone();
         move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let show_unreachable = || {
-                let msg = launch_failure
-                    .borrow()
-                    .clone()
-                    .unwrap_or_else(|| DAEMON_UNREACHABLE.to_string());
-                show_error(&ui_weak, &msg);
-                *unreachable_notice.borrow_mut() = Some(msg);
+                let launch_failure = launch_failure.borrow();
+                repeat_error(&ui, launch_failure.as_deref().unwrap_or(DAEMON_UNREACHABLE));
+                was_unreachable.set(true);
             };
             match DaemonClient::connect() {
                 Ok(mut c) => match c.send_command(DaemonCommand::GetState) {
@@ -1040,11 +1071,11 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         // must leave the last known good snapshot standing,
                         // since that is the one worth reporting.
                         *last_daemon_state.borrow_mut() = Some(state.clone());
-                        for msg in [launch_failure.take(), unreachable_notice.take()]
-                            .into_iter()
-                            .flatten()
-                        {
+                        if let Some(msg) = launch_failure.take() {
                             withdraw_error(&ui, &msg);
+                        }
+                        if was_unreachable.take() {
+                            withdraw_error(&ui, DAEMON_UNREACHABLE);
                         }
 
                         // The window drives its own recording display and
@@ -1087,7 +1118,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         ui.set_reconnecting(state.capture_detached);
                     }
                     Ok(_) => {
-                        show_error(&ui_weak, "Unexpected response from daemon");
+                        repeat_error(&ui, "Unexpected response from daemon");
                         // No snapshot means no evidence the window is still
                         // open, and the header would otherwise stay latched on
                         // Reconnecting under an unrelated message.
@@ -1801,13 +1832,14 @@ mod tests {
             let window = offscreen::window(920, 760);
             let ui = MainWindow::new().unwrap();
             teach_mic_name_rule(&ui);
+            teach_dismissal(&ui);
             ui.show().unwrap();
             (ui, window)
         }
 
         /// What the Dismiss link does.
         fn dismiss(ui: &MainWindow) {
-            ui.set_dismissed_error(ui.get_error_text());
+            ui.invoke_dismiss_error();
         }
 
         #[test]
@@ -1858,6 +1890,49 @@ mod tests {
                 ui.set_error_text(line.into());
                 withdraw_error(&ui, DAEMON);
                 assert_eq!(ui.get_error_text(), left, "line {line:?}");
+            }
+        }
+
+        #[test]
+        fn dismissing_a_second_error_keeps_the_first_one_away() {
+            let (ui, _window) = open();
+            let ui_weak = ui.as_weak();
+            show_error(&ui_weak, DAEMON);
+            dismiss(&ui);
+            report_failure(&ui_weak, LOCAL);
+            dismiss(&ui);
+
+            // The user tries again and it works, so the next poll finds the
+            // line empty.
+            clear_error(&ui_weak);
+            show_error(&ui_weak, DAEMON);
+            assert_eq!(ui.get_shown_error(), "");
+        }
+
+        #[test]
+        fn a_dismissed_error_that_repeats_does_not_hide_a_newer_one() {
+            let (ui, _window) = open();
+            repeat_error(&ui, DAEMON);
+            assert_eq!(ui.get_shown_error(), DAEMON);
+            dismiss(&ui);
+
+            report_failure(&ui.as_weak(), LOCAL);
+            repeat_error(&ui, DAEMON);
+            assert_eq!(ui.get_shown_error(), LOCAL);
+        }
+
+        #[test]
+        fn a_failure_closes_the_help_even_when_its_message_is_already_showing() {
+            let (ui, window) = open();
+            report_failure(&ui.as_weak(), LOCAL);
+            offscreen::draw(&window);
+
+            for help in [MainWindow::set_show_help, MainWindow::set_show_device_help] {
+                help(&ui, true);
+                offscreen::draw(&window);
+                report_failure(&ui.as_weak(), LOCAL);
+                offscreen::draw(&window);
+                assert!(!ui.get_show_help() && !ui.get_show_device_help());
             }
         }
 
