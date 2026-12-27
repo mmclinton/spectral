@@ -2,8 +2,9 @@
 # with the command that runs Spectral as its arguments (`spectral`, or
 # `flatpak run <app id>`). Starts PipeWire and WirePlumber with a test tone
 # as the only input device, enables Spectral on it, and passes once the
-# virtual mic is linked at both ends, is the default source, stays idle while
-# nothing records from it, and delivers sound each time something does.
+# virtual mic is linked at both ends, stays idle while nothing records from
+# it, delivers sound each time something does, and is the default source only
+# while --system-default is on.
 
 spectral=("$@")
 tone=xtask-tone
@@ -95,6 +96,11 @@ fi
 if ! "${spectral[@]}" enable --device "$id" --mic-name "$mic"; then
   fail "\`enable --device $id\` failed"
 fi
+# system_default <on|off>
+system_default() {
+  "${spectral[@]}" enable --system-default "$1" ||
+    fail "\`enable --system-default $1\` failed"
+}
 
 # node_state <node>: running, idle or suspended, or nothing without the node.
 node_state() {
@@ -125,11 +131,12 @@ active_link() {
   return 1
 }
 
-mic_is_default() {
-  pw-metadata 0 default.audio.source | grep "\"name\":\"$mic\"" >/dev/null
+is_default() {
+  pw-metadata 0 default.audio.source | grep "\"name\":\"$1\"" >/dev/null
 }
 
-# Each judge collects in `failed` what does not hold yet.
+# Each judge collects in `failed` what does not hold yet. `default` names the
+# node that has to be the default source.
 #
 # The tone has to reach "suspended", not just "idle": that is the session
 # manager letting go of the device.
@@ -137,7 +144,7 @@ at_rest() {
   mic_is_a_source || failed+=("$mic is not an Audio/Source/Virtual node")
   linked "$tone" "" || failed+=("nothing is linked to $tone")
   linked "" "$mic" || failed+=("nothing is linked to $mic")
-  mic_is_default || failed+=("$mic is not the default source")
+  is_default "$default" || failed+=("$default is not the default source")
   local state
   state=$(node_state "$mic")
   [[ $state == idle || $state == suspended ]] ||
@@ -210,8 +217,18 @@ hear() {
   fail "$tone kept stalling, so the $1 recording proves nothing"
 }
 
+# Off on a new install, so the mic leaves the default alone.
+default=$tone
 await 30 at_rest
+system_default on
+default=$mic
+await 20 at_rest
 # Twice, because waking the pipeline again is not the same as starting it.
 hear first
 hear second
-echo "mic check: $mic is linked at both ends and the default source, idles unused and delivered sound twice"
+# WirePlumber makes a mic that was once the default the default again when it
+# reappears, so this fails unless turning the setting off hands it back.
+system_default off
+default=$tone
+await 20 at_rest
+echo "mic check: $mic is linked at both ends, idles unused, delivered sound twice and is the default source only when asked"
