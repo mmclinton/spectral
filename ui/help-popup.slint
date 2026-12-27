@@ -34,7 +34,7 @@ export component HelpPopup inherits ModalPopup {
                 }
 
                 Text {
-                    text: "1. Select your physical microphone from the \"Original Input Source\" list\n2. Click \"Enable\" — Spectral creates the virtual mic and makes it the default input\n3. Apps that pin a specific device: select the virtual mic by the name set below";
+                    text: "1. Select your physical microphone from the \"Original Input Source\" list\n2. Click \"Enable\" to create the virtual mic\n3. Select the virtual mic in the app you want to use it in, or turn on \"System default\" for apps that follow your system's default input";
                     font-size: Theme.font_body;
                     color: Theme.text_primary;
                     wrap: word-wrap;
@@ -89,14 +89,14 @@ export component HelpPopup inherits ModalPopup {
                 spacing: 8px;
 
                 Text {
-                    text: "Virtual Mic Name";
+                    text: "Virtual Mic";
                     font-size: Theme.font_title;
                     font-weight: 700;
                     color: Theme.accent;
                 }
 
                 Text {
-                    text: "Rename and Reset only stage a new name — nothing changes until you click Enable (or Apply while active), which recreates the virtual mic under the staged name.";
+                    text: "Rename and Reset only stage a new name — nothing changes until you click Enable (or Apply while active), which recreates the virtual mic under the staged name.\n\nSystem default makes the virtual mic your system's default input whenever Spectral creates it. Turning it off gives the default back to the input that had it before, unless you have picked another one since. Like the name, it takes effect with Enable or Apply.";
                     font-size: Theme.font_body;
                     color: Theme.text_primary;
                     wrap: word-wrap;
