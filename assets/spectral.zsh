@@ -56,7 +56,8 @@ _spectral() {
                 '--threshold=[Voice gate threshold; 0 = denoise only]:threshold: ' \
                 '--mic-name=[Virtual mic name]:name: ' \
                 '--rumble-filter=[Cut rumble below ~90 Hz before denoising]:state:(on off)' \
-                '--auto-level=[Even out volume; peak limiter as the ceiling]:state:(on off)'
+                '--auto-level=[Even out volume; peak limiter as the ceiling]:state:(on off)' \
+                '--system-default=[Make the virtual mic the default input]:state:(on off)'
             ;;
     esac
 }

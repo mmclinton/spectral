@@ -51,3 +51,5 @@ complete -c spectral -n "__fish_seen_subcommand_from enable" -l rumble-filter -x
     -a "on off" -d "Cut rumble below ~90 Hz before denoising"
 complete -c spectral -n "__fish_seen_subcommand_from enable" -l auto-level -x \
     -a "on off" -d "Even out volume; peak limiter as the ceiling"
+complete -c spectral -n "__fish_seen_subcommand_from enable" -l system-default -x \
+    -a "on off" -d "Make the virtual mic the default input"

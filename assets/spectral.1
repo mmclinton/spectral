@@ -16,6 +16,8 @@ spectral \- real-time noise suppression for PipeWire
 .IR on | off ]
 .RB [ \-\-auto\-level
 .IR on | off ]
+.RB [ \-\-system\-default
+.IR on | off ]
 .br
 .B spectral
 .RB { \-h | \-\-help }
@@ -84,6 +86,12 @@ Cut low\-frequency rumble below roughly 90 Hz before denoising.
 .TP
 .BI \-\-auto\-level " on|off"
 Even out voice volume automatically, with a peak limiter as the safety ceiling.
+.TP
+.BI \-\-system\-default " on|off"
+Make the virtual microphone the system's default input when it is created.
+Turning this
+.B off
+makes the previous input the default again. Off on a new install.
 .SS First\-position options
 Both are read in place of a command, not alongside one:
 .B spectral \-\-help

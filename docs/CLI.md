@@ -25,6 +25,7 @@ Fish, zsh and bash complete the subcommands, every flag, the `on`/`off` values, 
 | `--mic-name <name>` | Virtual mic name. `[A-Za-z0-9_-]`, at most 20 characters. |
 | `--rumble-filter <on\|off>` | Cut low-frequency rumble (below ~90 Hz) before denoising. |
 | `--auto-level <on\|off>` | Even out voice volume automatically, with a peak limiter as the safety ceiling. |
+| `--system-default <on\|off>` | Make the virtual mic the system's default input when it is created. Turning it `off` makes the previous input the default again. Off on a new install. |
 
 Every flag but a first run's `--device` is optional, and an omitted flag keeps whatever the daemon already has — the prior setting, or the default on a first run. That is what makes a bare `spectral enable` a "restore what I had" command:
 
