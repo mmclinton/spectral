@@ -409,6 +409,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                     threshold: 50,
                     rumble_filter: false,
                     auto_level: false,
+                    system_default: false,
                     capture_detached: false,
                     is_recording: false,
                     is_playing_original: false,
@@ -625,6 +626,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                                 threshold: Some(threshold),
                                 rumble_filter: Some(rumble_filter),
                                 auto_level: Some(auto_level),
+                                system_default: None,
                             }) {
                                 Ok(DaemonResponse::Ok) => {
                                     applied.threshold.set(threshold);

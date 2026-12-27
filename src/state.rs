@@ -69,6 +69,8 @@ pub struct AppState {
     /// VAD-frozen automatic gain riding with a peak limiter. Atomic for the
     /// same reason as `threshold_val`.
     pub auto_level: AtomicBool,
+    /// Whether enabling makes the virtual mic the system's default input.
+    pub system_default: AtomicBool,
     /// Display name for the virtual mic node.
     pub mic_name: Mutex<String>,
     /// Why the mic is not active: set on pipeline death or a failed
@@ -85,7 +87,7 @@ impl Default for AppState {
 
 impl AppState {
     /// Creates state with the built-in defaults: inactive, threshold 50,
-    /// both voice stages off, mic named "Spectral-Mic".
+    /// every switch off, mic named "Spectral-Mic".
     pub fn new() -> Self {
         Self {
             status: Mutex::new(Status::Inactive),
@@ -94,6 +96,7 @@ impl AppState {
             threshold_val: AtomicI32::new(50),
             rumble_filter: AtomicBool::new(false),
             auto_level: AtomicBool::new(false),
+            system_default: AtomicBool::new(false),
             mic_name: Mutex::new("Spectral-Mic".to_string()),
             last_error: Mutex::new(None),
         }

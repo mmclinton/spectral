@@ -5,7 +5,7 @@
 use crate::state::AudioDevice;
 use pipewire as pw;
 use pw::core::{CoreRc, PW_ID_CORE};
-use pw::metadata::Metadata;
+use pw::metadata::{Metadata, MetadataListener};
 use pw::node::{Node, NodeListener};
 use pw::properties::PropertiesBox;
 use pw::proxy::ProxyT;
@@ -16,6 +16,8 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::error::Error;
 use std::rc::Rc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// Channel count when the node doesn't say: stereo, matching PipeWire's
 /// own default for unconfigured audio.
@@ -235,13 +237,63 @@ pub fn get_node_details(node_id: u32) -> Result<(String, u32), Box<dyn Error>> {
         .ok_or_else(|| format!("No Audio/Source node with id {node_id}").into())
 }
 
+/// The input the user or an application last asked for as the default. It
+/// need not be present.
+const CONFIGURED_SOURCE_KEY: &str = "default.configured.audio.source";
+/// The input the session manager uses as the default now.
+const CURRENT_SOURCE_KEY: &str = "default.audio.source";
+
+/// How long [`hand_back_default_source`] waits for the session manager to
+/// notice that the mic is gone, which normally takes a few milliseconds.
+const FALLBACK_TIMEOUT: Duration = Duration::from_secs(1);
+const FALLBACK_POLL: Duration = Duration::from_millis(20);
+
+/// The node names under the two keys above.
+#[derive(Debug, Default)]
+struct DefaultInputs {
+    configured: Option<String>,
+    current: Option<String>,
+}
+
+impl DefaultInputs {
+    /// Take in one metadata change. Without a value the key was removed, and
+    /// without a key all of them were.
+    fn record(&mut self, key: Option<&str>, value: Option<&str>) {
+        let name = value
+            .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+            .and_then(|value| Some(value.get("name")?.as_str()?.to_string()));
+        match key {
+            Some(CONFIGURED_SOURCE_KEY) => self.configured = name,
+            Some(CURRENT_SOURCE_KEY) => self.current = name,
+            Some(_) => {}
+            None => *self = Self::default(),
+        }
+    }
+
+    /// The input to configure in place of `mic`: the current one, or
+    /// `fallback` when that is still the mic or nothing. `None` when the
+    /// configured default is not the mic, so there is nothing to undo.
+    fn replacement_for(&self, mic: &str, fallback: &str) -> Option<String> {
+        if self.configured.as_deref() != Some(mic) {
+            return None;
+        }
+        let current = self.current.as_deref().filter(|name| *name != mic);
+        Some(current.unwrap_or(fallback).to_string())
+    }
+}
+
 /// A transient connection to the session manager's "default" metadata, which
 /// names the default input.
+///
+/// Fields drop in declaration order, and a listener has to go before what it
+/// listens to.
 struct DefaultMetadata {
+    _property_listener: MetadataListener,
     metadata: Metadata,
     _core_listener: pw::core::Listener,
     core: CoreRc,
     mainloop: MainLoopRc,
+    inputs: Rc<RefCell<DefaultInputs>>,
     pending: Rc<RefCell<Option<AsyncSeq>>>,
     error: Rc<RefCell<Option<String>>>,
 }
@@ -299,14 +351,31 @@ impl DefaultMetadata {
             .ok_or("no \"default\" metadata object found (is a session manager running?)")?;
         let metadata: Metadata = registry.bind(&global)?;
 
-        Ok(Self {
+        let inputs = Rc::new(RefCell::new(DefaultInputs::default()));
+        let inputs_changed = inputs.clone();
+        let property_listener = metadata
+            .add_listener_local()
+            .property(move |subject, key, _type, value| {
+                if subject == PW_ID_CORE {
+                    inputs_changed.borrow_mut().record(key, value);
+                }
+                0
+            })
+            .register();
+
+        let connection = Self {
+            _property_listener: property_listener,
             metadata,
             _core_listener: core_listener,
             core,
             mainloop,
+            inputs,
             pending,
             error,
-        })
+        };
+        // The values that are already set arrive as changes.
+        connection.roundtrip()?;
+        Ok(connection)
     }
 
     fn roundtrip(&self) -> Result<(), Box<dyn Error>> {
@@ -316,8 +385,8 @@ impl DefaultMetadata {
     /// Set the configured default input, flushed before this returns.
     fn configure(&self, node_name: &str) -> Result<(), Box<dyn Error>> {
         self.metadata.set_property(
-            0,
-            "default.configured.audio.source",
+            PW_ID_CORE,
+            CONFIGURED_SOURCE_KEY,
             Some("Spa:String:JSON"),
             Some(&serde_json::json!({ "name": node_name }).to_string()),
         );
@@ -345,6 +414,34 @@ fn roundtrip(
 /// re-applies it whenever a node with that name (re)appears.
 pub fn set_default_source(node_name: &str) -> Result<(), Box<dyn Error>> {
     DefaultMetadata::connect()?.configure(node_name)
+}
+
+/// Undo [`set_default_source`] for `mic_name`, whose node must be gone: make
+/// the input the session manager fell back to the configured default, or
+/// `fallback` if it falls back to none in time. Does nothing when something
+/// else has been configured since.
+///
+/// Another input has to be configured in its place. WirePlumber remembers
+/// every configured default, most recent first, so a mic that merely stops
+/// setting itself takes the default again when it next appears, and removing
+/// the key would erase the user's whole history.
+pub fn hand_back_default_source(mic_name: &str, fallback: &str) -> Result<(), Box<dyn Error>> {
+    let connection = DefaultMetadata::connect()?;
+    let deadline = Instant::now() + FALLBACK_TIMEOUT;
+    while connection.inputs.borrow().current.as_deref() == Some(mic_name)
+        && Instant::now() < deadline
+    {
+        thread::sleep(FALLBACK_POLL);
+        connection.roundtrip()?;
+    }
+    let replacement = connection
+        .inputs
+        .borrow()
+        .replacement_for(mic_name, fallback);
+    match replacement {
+        Some(input) => connection.configure(&input),
+        None => Ok(()),
+    }
 }
 
 /// Resolve an `Audio/Source` node's current registry id and true channel
@@ -378,6 +475,50 @@ mod tests {
         for (raw, expected) in cases {
             assert_eq!(parse_channel_count(raw), expected, "raw {raw:?}");
         }
+    }
+
+    #[test]
+    fn the_default_goes_back_only_from_the_mic_and_never_to_it() {
+        let cases = [
+            // The user picked another input since: not ours to change.
+            (Some("webcam"), Some("webcam"), None),
+            (None, Some("webcam"), None),
+            // The mic holds it: back to what the session manager fell back to.
+            (Some("mic"), Some("webcam"), Some("webcam")),
+            // It fell back to nothing, or has not noticed the mic is gone.
+            (Some("mic"), None, Some("headset")),
+            (Some("mic"), Some("mic"), Some("headset")),
+        ];
+        for (configured, current, expected) in cases {
+            let inputs = DefaultInputs {
+                configured: configured.map(str::to_string),
+                current: current.map(str::to_string),
+            };
+            assert_eq!(
+                inputs.replacement_for("mic", "headset").as_deref(),
+                expected,
+                "{inputs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn default_inputs_follow_metadata_changes_and_removals() {
+        let mut inputs = DefaultInputs::default();
+        inputs.record(Some(CONFIGURED_SOURCE_KEY), Some(r#"{"name":"mic"}"#));
+        inputs.record(Some(CURRENT_SOURCE_KEY), Some(r#"{ "name": "webcam" }"#));
+        inputs.record(Some("default.audio.sink"), Some(r#"{"name":"speakers"}"#));
+        assert_eq!(inputs.configured.as_deref(), Some("mic"));
+        assert_eq!(inputs.current.as_deref(), Some("webcam"));
+
+        inputs.record(Some(CURRENT_SOURCE_KEY), None);
+        assert_eq!(inputs.current, None);
+        inputs.record(Some(CONFIGURED_SOURCE_KEY), Some("not json"));
+        assert_eq!(inputs.configured, None);
+
+        inputs.record(Some(CURRENT_SOURCE_KEY), Some(r#"{"name":"webcam"}"#));
+        inputs.record(None, None);
+        assert_eq!(inputs.current, None);
     }
 
     #[test]

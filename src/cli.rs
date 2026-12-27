@@ -509,6 +509,7 @@ fn run_enable(
         threshold,
         rumble_filter,
         auto_level,
+        system_default: None,
     }) {
         Ok(DaemonResponse::Ok) => {
             writeln!(out, "noise suppression enabled");
@@ -731,6 +732,7 @@ mod tests {
             threshold: 50,
             rumble_filter: true,
             auto_level: false,
+            system_default: true,
             capture_detached: false,
             is_recording: false,
             is_playing_original: false,

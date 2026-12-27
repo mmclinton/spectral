@@ -88,6 +88,10 @@ pub fn build_diagnostics(
             lines.push(format!("  threshold: {}%", state.threshold));
             lines.push(format!("  rumble filter: {}", on_off(state.rumble_filter)));
             lines.push(format!("  auto level: {}", on_off(state.auto_level)));
+            lines.push(format!(
+                "  system default: {}",
+                on_off(state.system_default)
+            ));
             lines.push(format!("  recording: {}", yes_no(state.is_recording)));
             lines.push(format!(
                 "  playing original: {}",
@@ -198,6 +202,7 @@ mod tests {
             threshold: 65,
             rumble_filter: true,
             auto_level: false,
+            system_default: true,
             capture_detached: false,
             is_recording: false,
             is_playing_original: false,

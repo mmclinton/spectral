@@ -29,6 +29,17 @@ pub struct PersistedState {
     /// Whether the auto-level stage is enabled.
     #[serde(default)]
     pub auto_level: bool,
+    /// Whether enabling makes the virtual mic the system's default input.
+    #[serde(default = "system_default_before_it_was_a_setting")]
+    pub system_default: bool,
+}
+
+/// What a file or a daemon from before `system_default` existed means by
+/// leaving it out: enabling always took the default input then, so a setup
+/// that relies on it keeps it. [`PersistedState::default`] covers a new
+/// install, where it is off.
+pub(super) fn system_default_before_it_was_a_setting() -> bool {
+    true
 }
 
 impl Default for PersistedState {
@@ -40,6 +51,7 @@ impl Default for PersistedState {
             threshold: 50,
             rumble_filter: false,
             auto_level: false,
+            system_default: false,
         }
     }
 }
@@ -258,6 +270,26 @@ mod tests {
         assert!(!state.auto_level);
     }
 
+    #[test]
+    fn the_system_default_stays_on_for_an_older_file_and_starts_off_without_one() {
+        let from_before_the_setting = "device_id = 42\nmic_name = \"My-Mic\"\nthreshold = 65\n";
+        let upgraded: PersistedState =
+            toml::from_str(from_before_the_setting).expect("an older file must load");
+        assert!(upgraded.system_default);
+
+        let turned_off = toml::to_string(&PersistedState {
+            system_default: false,
+            ..upgraded
+        })
+        .expect("state must serialize");
+        let reloaded: PersistedState = toml::from_str(&turned_off).expect("state must roundtrip");
+        assert!(!reloaded.system_default);
+
+        let no_file = std::env::temp_dir().join(format!("spectral_no_file_{}", std::process::id()));
+        let new_install = read_state_from(&no_file).expect("a missing file is a first run");
+        assert!(!new_install.system_default);
+    }
+
     /// The other half: an older version must survive a file a newer one
     /// wrote, which holds only while `PersistedState` stays free of
     /// `deny_unknown_fields`. Downgrades are the case nobody tests by hand.
@@ -414,6 +446,7 @@ mod tests {
                 threshold: 65,
                 rumble_filter: true,
                 auto_level: true,
+                system_default: true,
             };
             let toml_string = toml::to_string(&state).expect("state must serialize");
             let loaded: PersistedState =
@@ -424,6 +457,7 @@ mod tests {
             assert_eq!(loaded.threshold, state.threshold);
             assert_eq!(loaded.rumble_filter, state.rumble_filter);
             assert_eq!(loaded.auto_level, state.auto_level);
+            assert_eq!(loaded.system_default, state.system_default);
         }
     }
 }
