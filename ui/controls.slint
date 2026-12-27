@@ -178,11 +178,15 @@ component SwitchTrack inherits Rectangle {
     border-color: Theme.line_strong;
     background: root.checked ? Theme.text_muted : Theme.raised;
 
+    // Keeps the clear gap around the circle the same with and without a
+    // border. A wider gap makes the circle look smaller.
+    private property <length> inset: Theme.u(4) - 1px + root.border-width;
+
     Rectangle {
-        x: root.checked ? parent.width - self.width - Theme.u(4) : Theme.u(4);
-        y: (parent.height - self.height) / 2;
-        width: Theme.u(16);
-        height: Theme.u(16);
+        x: root.checked ? parent.width - self.width - root.inset : root.inset;
+        y: root.inset;
+        width: self.height;
+        height: parent.height - 2 * root.inset;
         border-radius: self.width / 2;
         background: root.checked ? Theme.on_fill : Theme.text_muted;
         animate x { duration: 150ms; easing: ease-in-out; }

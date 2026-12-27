@@ -2474,4 +2474,147 @@ mod tests {
             }
         }
     }
+
+    /// That the circle in a switch sits in the middle of its track.
+    ///
+    /// Each length is rounded to whole pixels on its own as the interface
+    /// grows, so a circle and its surround can end up an odd number of
+    /// pixels apart. No position centers it then, and the markup looks right
+    /// all the same.
+    mod circle_centering {
+        use super::offscreen;
+        use slint::ComponentHandle;
+        use slint::platform::software_renderer::PremultipliedRgbaColor;
+        use std::ops::Range;
+
+        slint::slint! {
+            import { SwitchRow } from "../ui/controls.slint";
+            import { Theme } from "../ui/theme.slint";
+            import "../ui/fonts/IoskeleyMonoNL-Regular.ttf";
+            import "../ui/fonts/IoskeleyMonoNL-Medium.ttf";
+            import "../ui/fonts/IoskeleyMonoNL-SemiBold.ttf";
+
+            export { Theme }
+
+            export component CirclesUnderTest inherits Window {
+                // The right-hand column of the window can start on half a
+                // pixel.
+                in property <length> left;
+
+                default-font-family: "Ioskeley Mono NL";
+                width: 400px;
+                height: 400px;
+                // Drawn by none of the controls, so it ends every gap.
+                background: #000000;
+
+                SwitchRow {
+                    x: root.left;
+                    y: 0px;
+                    width: 300px;
+                    height: Theme.u(58);
+                    label: "On";
+                    checked: true;
+                }
+
+                SwitchRow {
+                    x: root.left;
+                    y: 80px;
+                    width: 300px;
+                    height: Theme.u(58);
+                    label: "Off";
+                }
+            }
+        }
+
+        const SIZE: usize = 400;
+
+        #[derive(Debug, PartialEq)]
+        struct Gaps {
+            left: usize,
+            right: usize,
+            above: usize,
+            below: usize,
+        }
+
+        /// The clear pixels on each side of the circle inside `columns` and
+        /// `rows`, up to an edge in the color `edge`. All colors here are
+        /// grays, so one channel tells them apart.
+        ///
+        /// A blended pixel belongs to the color it is nearer to: the renderer
+        /// smooths the top of a curve more than its sides.
+        fn gaps(
+            frame: &[PremultipliedRgbaColor],
+            columns: Range<usize>,
+            rows: Range<usize>,
+            [circle, clear, edge]: [u8; 3],
+        ) -> Gaps {
+            let at = |x: usize, y: usize| frame[y * SIZE + x].red;
+            let inside: Vec<(usize, usize)> = rows
+                .flat_map(|y| columns.clone().map(move |x| (x, y)))
+                .filter(|&(x, y)| at(x, y) == circle)
+                .collect();
+            let middle = |values: Vec<usize>| {
+                let ends = values.iter().min().zip(values.iter().max());
+                let (first, last) = ends.expect("the circle drew nothing");
+                usize::midpoint(*first, *last)
+            };
+            let x = middle(inside.iter().map(|p| p.0).collect());
+            let y = middle(inside.iter().map(|p| p.1).collect());
+
+            let is_clear = |c: &u8| c.abs_diff(clear) < edge.abs_diff(clear) / 2;
+            let run = |line: &mut dyn Iterator<Item = u8>| {
+                line.skip_while(|c| !is_clear(c))
+                    .take_while(is_clear)
+                    .count()
+            };
+            Gaps {
+                left: run(&mut (0..x).rev().map(|x| at(x, y))),
+                right: run(&mut (x..SIZE).map(|x| at(x, y))),
+                above: run(&mut (0..y).rev().map(|y| at(x, y))),
+                below: run(&mut (y..SIZE).map(|y| at(x, y))),
+            }
+        }
+
+        /// Draw all of them at every scale the window goes through.
+        fn at_every_scale(check: impl Fn(&[PremultipliedRgbaColor], &str)) {
+            let window = offscreen::window(SIZE as u32, SIZE as u32);
+            let ui = CirclesUnderTest::new().unwrap();
+            ui.show().unwrap();
+            for step in 0..=25_u8 {
+                let scale = 1.0 + f32::from(step) * 0.005;
+                let text_scale = if step == 25 { scale } else { 1.0 };
+                for left in [20.0, 20.5] {
+                    ui.global::<Theme>().set_scale(scale);
+                    ui.global::<Theme>().set_text_scale(text_scale);
+                    ui.set_left(left);
+                    // The first frame starts the switch's circle moving to
+                    // where the new scale puts it.
+                    offscreen::draw(&window);
+                    offscreen::wait(1);
+                    let frame = offscreen::draw(&window);
+                    check(&frame, &format!("scale {scale}, left edge at {left}"));
+                }
+            }
+        }
+
+        const TEXT_MUTED: u8 = 0xAF;
+        const ON_FILL: u8 = 0x15;
+        const RAISED: u8 = 0x20;
+        const LINE_STRONG: u8 = 0x72;
+        const PANEL: u8 = 0x17;
+
+        #[test]
+        fn a_switch_leaves_the_same_gap_around_its_circle_on_and_off() {
+            at_every_scale(|frame, setup| {
+                let on = gaps(frame, 22..85, 2..56, [ON_FILL, TEXT_MUTED, PANEL]);
+                let off = gaps(frame, 22..85, 82..136, [TEXT_MUTED, RAISED, LINE_STRONG]);
+                assert_eq!(
+                    [on.right, on.above, on.below],
+                    [off.left, off.above, off.below],
+                    "on and off differ at {setup}"
+                );
+                assert_eq!([on.above, on.below], [on.right; 2], "off center at {setup}");
+            });
+        }
+    }
 }
