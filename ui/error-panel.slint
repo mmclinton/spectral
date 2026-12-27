@@ -34,7 +34,7 @@ export component ErrorPanel inherits Rectangle {
         y: Theme.u(18);
         height: Theme.u(24);
         text: "Error";
-        font-size: Theme.font_button;
+        font-size: Theme.font_label;
         font-weight: 600;
     }
 
@@ -52,7 +52,7 @@ export component ErrorPanel inherits Rectangle {
             width: root.inner;
             text: root.error_text;
             font-size: Theme.font_body;
-            line-height-factor: Theme.line_height(20, 14);
+            line-height-factor: Theme.line_height(19, 13);
             color: Theme.text;
             wrap: word-wrap;
         }
@@ -107,7 +107,7 @@ export component ErrorPanel inherits Rectangle {
                 read-only: true;
                 single-line: false;
                 wrap: word-wrap;
-                font-size: Theme.font_diagnostics;
+                font-size: Theme.font_small;
                 line-height-factor: Theme.line_height(17, 12);
                 color: Theme.text_muted;
                 selection-background-color: Theme.text_muted;

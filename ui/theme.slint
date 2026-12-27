@@ -2,9 +2,10 @@
 // from here rather than repeating literals.
 
 export global Theme {
-    // Grows the whole interface with the window. A transform cannot do it,
-    // because the software renderer has none, so every length goes through
-    // `u` instead. Borders, dividers and scrollbars stay in plain pixels.
+    // Grows the whole interface a little with the window. A transform cannot
+    // do it, because the software renderer has none, so every length goes
+    // through `u` instead. Borders, dividers and scrollbars stay in plain
+    // pixels.
     in-out property <float> scale: 1;
 
     pure public function u(units: float) -> length {
@@ -35,17 +36,15 @@ export global Theme {
     // glyphs unhinted into a grayscale alpha map, which loses stem
     // definition fastest below ~12px. It also truncates a requested size to
     // whole physical pixels, so the scaled sizes are rounded here first.
-    out property <length> font_diagnostics: Math.round(12 * self.scale) * 1px;
-    out property <length> font_small: Math.round(13 * self.scale) * 1px;
-    out property <length> font_body: Math.round(14 * self.scale) * 1px;
-    out property <length> font_label: Math.round(15 * self.scale) * 1px;
-    out property <length> font_button: Math.round(16 * self.scale) * 1px;
-    out property <length> font_heading: Math.round(17 * self.scale) * 1px;
-    out property <length> font_number: Math.round(20 * self.scale) * 1px;
-    out property <length> font_state_long: Math.round(32 * self.scale) * 1px;
-    out property <length> font_state: Math.round(56 * self.scale) * 1px;
+    out property <length> font_small: Math.round(12 * self.scale) * 1px;
+    out property <length> font_body: Math.round(13 * self.scale) * 1px;
+    out property <length> font_label: Math.round(14 * self.scale) * 1px;
+    out property <length> font_heading: Math.round(16 * self.scale) * 1px;
+    out property <length> font_number: Math.round(18 * self.scale) * 1px;
+    out property <length> font_state_long: Math.round(28 * self.scale) * 1px;
+    out property <length> font_state: Math.round(52 * self.scale) * 1px;
 
-    // Iosevka Aile's natural line is 1.25 times its size, and
+    // Ioskeley Mono's natural line is 1.25 times its size, and
     // line-height-factor is relative to that rather than to the size.
     pure public function line_height(line: float, size: float) -> float {
         return line / (size * 1.25);

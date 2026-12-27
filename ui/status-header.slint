@@ -43,7 +43,7 @@ export component StatusHeader inherits Rectangle {
     // above the names.
     private property <length> top_y: root.compact ? Theme.u(28) : Theme.u(20);
     private property <length> bottom_y: root.top_y + Theme.u(48);
-    private property <length> name_x: root.path_x + (root.compact ? Theme.u(30) : Theme.u(120));
+    private property <length> name_x: root.path_x + (root.compact ? Theme.u(30) : Theme.u(124));
     private property <length> label_offset: root.compact ? -Theme.u(20) : Theme.u(1);
     private property <bool> shows_notes: root.reconnecting && !root.compact;
 
@@ -205,7 +205,7 @@ export component StatusHeader inherits Rectangle {
         width: Theme.u(156);
         height: Theme.u(44);
         text: root.mic_enabled ? "Turn off" : "Turn on";
-        font_size: Theme.font_button;
+        font_size: Theme.font_label;
         filled: !root.mic_enabled;
         strong: true;
         fill: root.mic_enabled ? Theme.panel : Theme.on;

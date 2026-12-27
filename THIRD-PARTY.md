@@ -126,13 +126,15 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## Iosevka Aile 34.3.0 — OFL-1.1
+## Ioskeley Mono 2.2.0 — OFL-1.1
 
-The interface font, embedded in the `spectral` binary as the faces under `ui/fonts/`. Each is a subset of the upstream unhinted release cut down to the character blocks the interface draws; `packaging/subset-fonts.sh` is the exact recipe. Iosevka declares no Reserved Font Name, so the subsets keep the family name. The OFL asks that the license text travel with the font, which the notice below does.
+The interface font, embedded in the `spectral` binary as the faces under `ui/fonts/`. Each is a subset of the upstream unhinted release cut down to the character blocks the interface draws; `packaging/subset-fonts.sh` is the exact recipe. Ioskeley Mono is built from Iosevka 34.4.0, whose copyright line its files carry. Neither declares a Reserved Font Name, so the subsets keep the family name. The OFL asks that the license text travel with the font, which the notice below does.
 
+- <https://github.com/ahatem/IoskeleyMono>
 - <https://github.com/be5invis/Iosevka>
 
 ```text
+Copyright (c) 2025, Ahmed Hatem (https://github.com/ahatem)
 Copyright (c) 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

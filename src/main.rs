@@ -454,7 +454,7 @@ impl ChangedSettings {
     /// screen. Short enough for all six to fit the narrowest window.
     fn labels(&self) -> Vec<&'static str> {
         [
-            ("Microphone", &self.input),
+            ("Mic", &self.input),
             ("Threshold", &self.threshold),
             ("Name", &self.mic_name),
             ("Default", &self.system_default),
@@ -1290,7 +1290,7 @@ mod tests {
         let cases = [
             (
                 staged(1, 50, "Spectral-Mic", false, true),
-                "Microphone",
+                "Mic",
                 ChangedSettings {
                     input: was("A"),
                     ..Default::default()
@@ -1358,7 +1358,7 @@ mod tests {
         assert_eq!(
             ChangedSettings::between(&staged, &devices, &applied).labels(),
             [
-                "Microphone",
+                "Mic",
                 "Threshold",
                 "Name",
                 "Default",
@@ -1590,20 +1590,20 @@ mod tests {
         use std::collections::BTreeSet;
 
         /// The family name `app-window.slint` sets as `default-font-family`.
-        const FAMILY: &str = "Iosevka Aile";
+        const FAMILY: &str = "Ioskeley Mono NL";
 
         const FACES: [(&str, &[u8]); 3] = [
             (
                 "Regular",
-                include_bytes!("../ui/fonts/IosevkaAile-Regular.ttf"),
+                include_bytes!("../ui/fonts/IoskeleyMonoNL-Regular.ttf"),
             ),
             (
                 "Medium",
-                include_bytes!("../ui/fonts/IosevkaAile-Medium.ttf"),
+                include_bytes!("../ui/fonts/IoskeleyMonoNL-Medium.ttf"),
             ),
             (
                 "SemiBold",
-                include_bytes!("../ui/fonts/IosevkaAile-SemiBold.ttf"),
+                include_bytes!("../ui/fonts/IoskeleyMonoNL-SemiBold.ttf"),
             ),
         ];
 
@@ -2065,7 +2065,7 @@ mod tests {
             ui.set_slider_value(30);
             assert!(!refresh_unsaved_changes(&ui, &devices, &applied));
             let labels: Vec<SharedString> = ui.get_unsaved_changes().iter().collect();
-            assert_eq!(labels, ["Microphone", "Threshold"]);
+            assert_eq!(labels, ["Mic", "Threshold"]);
             assert_eq!(ui.get_live_input_name(), "A");
             assert_eq!(ui.get_live_mic_name(), "Spectral-Mic");
             assert_eq!(ui.get_was_input(), "A");
@@ -2093,15 +2093,16 @@ mod tests {
 
         slint::slint! {
             import { AppButton } from "../ui/controls.slint";
-            import "../ui/fonts/IosevkaAile-Regular.ttf";
-            import "../ui/fonts/IosevkaAile-Medium.ttf";
-            import "../ui/fonts/IosevkaAile-SemiBold.ttf";
+            import "../ui/fonts/IoskeleyMonoNL-Regular.ttf";
+            import "../ui/fonts/IoskeleyMonoNL-Medium.ttf";
+            import "../ui/fonts/IoskeleyMonoNL-SemiBold.ttf";
 
             export component ButtonUnderTest inherits Window {
                 in property <string> body;
                 in property <length> size;
+                in property <length> height_under_test;
 
-                default-font-family: "Iosevka Aile";
+                default-font-family: "Ioskeley Mono NL";
                 width: 300px;
                 height: 120px;
                 // A black button on black, so the only red in the frame is
@@ -2112,7 +2113,7 @@ mod tests {
                     x: 40px;
                     y: 40px;
                     width: 160px;
-                    height: 32px;
+                    height: root.height_under_test;
                     text: root.body;
                     font_size: root.size;
                     filled: true;
@@ -2151,19 +2152,29 @@ mod tests {
             let ui = ButtonUnderTest::new().unwrap();
             ui.show().unwrap();
 
-            // One of the app's button labels for each size they come in, all
-            // between the baseline and the cap line. A word with a descender legitimately carries ink
-            // below the baseline, which pulls its centroid down without
-            // looking off-center, so those are not measured this way.
-            for (label, size) in [("Reset", 14.0), ("Record", 15.0), ("Turn on", 16.0)] {
-                ui.set_body(label.into());
-                ui.set_size(size);
-                let offset = ink_above_center(&ui, &offscreen::draw(&window));
-                assert!(
-                    offset.abs() <= 0.5,
-                    "{label:?} sits {offset:+.2}px off the button center; the label \
-                     needs its line box re-centered in controls.slint"
-                );
+            // The app's button labels with the size and the button height
+            // they come in, at each step the interface grows in. All of them
+            // stay between the baseline and the cap line: a word with a
+            // descender legitimately carries ink below the baseline, which
+            // pulls its centroid down without looking off-center.
+            for (label, size, height) in [
+                ("Refresh", 13.0, 32.0),
+                ("Reset", 13.0, 42.0),
+                ("Record", 14.0, 44.0),
+                ("Turn on", 14.0, 44.0),
+            ] {
+                for scale in [1.0_f32, 1.0625, 1.125] {
+                    ui.set_body(label.into());
+                    ui.set_size((size * scale).round());
+                    ui.set_height_under_test(height * scale);
+                    let offset = ink_above_center(&ui, &offscreen::draw(&window));
+                    // Whole pixels can cost it half of one.
+                    assert!(
+                        offset.abs() <= 0.55,
+                        "{label:?} sits {offset:+.2}px off the button center at scale \
+                         {scale}; the label needs its line box re-centered in controls.slint"
+                    );
+                }
             }
         }
     }

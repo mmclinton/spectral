@@ -13,15 +13,15 @@ import { DeviceHelpPane } from "device-help-pane.slint";
 // regenerates these from upstream. One file per weight and style the
 // interface uses: Slint answers a request it cannot satisfy with the
 // nearest face it holds rather than synthesizing one.
-import "fonts/IosevkaAile-Regular.ttf";
-import "fonts/IosevkaAile-Medium.ttf";
-import "fonts/IosevkaAile-SemiBold.ttf";
+import "fonts/IoskeleyMonoNL-Regular.ttf";
+import "fonts/IoskeleyMonoNL-Medium.ttf";
+import "fonts/IoskeleyMonoNL-SemiBold.ttf";
 
 export { InputDevice }
 
 export component MainWindow inherits Window {
     title: "Spectral";
-    default-font-family: "Iosevka Aile";
+    default-font-family: "Ioskeley Mono NL";
     // The preferred size is the launch size; the minimums only floor manual
     // resizing. Every setting fits at the minimum, which settings-column.slint
     // counts on: raise it there before lowering it here.
@@ -119,9 +119,14 @@ export component MainWindow inherits Window {
         }
     }
 
+    // In sixteenths, each of which makes all text up to 18px one whole pixel
+    // larger. Finer steps would hardly show, and a resize would measure and
+    // lay out all of the text again for every pixel dragged.
+    //
     // Goes through a change handler because a binding would be a loop: the
     // window's own size depends on the scale as far as the compiler knows.
-    property <float> wanted_scale: Math.clamp(Math.min(root.width / 920px, root.height / 760px), 1, 1.25);
+    property <float> wanted_scale: Math.clamp(
+        Math.floor(16 * Math.min(root.width / 920px, root.height / 760px)) / 16, 1, 1.125);
     changed wanted_scale => {
         Theme.scale = root.wanted_scale;
     }

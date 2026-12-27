@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
-# Regenerate the UI font files under ui/fonts/ from upstream Iosevka.
+# Regenerate the UI font files under ui/fonts/ from upstream Ioskeley Mono.
 #
-# The control panel embeds Iosevka Aile so every install renders the
-# same face, but a stock Iosevka file is about 6 MB because it covers
-# thousands of glyphs the interface never draws. This script cuts each face
-# down to the blocks the UI actually uses (Latin plus the punctuation,
-# arrow, math, and geometric-shape blocks the .slint text reaches for),
-# which lands under 100 KB per face. Text outside those
-# blocks, such as a device name in another script, is drawn by whatever
-# system font can supply the glyph.
+# The control panel embeds Ioskeley Mono so every install renders the same
+# face, but a stock file is 1.3 MB because it covers thousands of glyphs the
+# interface never draws. This script cuts each face down to Latin and
+# general punctuation, which is what the .slint text and most device names
+# are written in. Text outside those blocks, such as a device name in
+# another script, is drawn by whatever system font can supply the glyph.
 #
-# The unhinted upstream package is the source: Slint's renderer does not
+# The unhinted upstream files are the source: Slint's renderer does not
 # execute TrueType hinting, so the instructions would be dead weight. Every
-# layout feature is stripped as well: the interface uses none of Iosevka's
-# ligatures or character variants.
+# layout feature is stripped as well, and NL is the family without
+# ligatures, so the glyphs are the ones upstream means to be used that way.
 #
 # Rerun after bumping VERSION below, then commit ui/fonts/ and update the
-# Iosevka entry in THIRD-PARTY.md.
+# Ioskeley Mono entry in THIRD-PARTY.md.
 #
 #     ./packaging/subset-fonts.sh
 #
@@ -43,10 +41,10 @@ if [[ -z "${SUBSET_FONTS_TOOLING:-}" ]]; then
         --command "$self" "$@"
 fi
 
-VERSION=34.3.0
-ARCHIVE="PkgTTF-Unhinted-IosevkaAile-$VERSION.zip"
-URL="https://github.com/be5invis/Iosevka/releases/download/v$VERSION/$ARCHIVE"
-SHA256=258f16de26cfeb539daebf0ecc374dd90cf5eea9afe3163dafc40cd551315dbc
+VERSION=2.2.0
+ARCHIVE="IoskeleyMono-NL.zip"
+URL="https://github.com/ahatem/IoskeleyMono/releases/download/v$VERSION/$ARCHIVE"
+SHA256=1891c98f696f4eabca2486ec6da1aa5576aa936fda5f3ef24b360b49e8e58948
 
 # Every weight and style the .slint files ask for. A request Slint cannot
 # satisfy exactly is answered with the nearest face in the family and never
@@ -54,9 +52,8 @@ SHA256=258f16de26cfeb539daebf0ecc374dd90cf5eea9afe3163dafc40cd551315dbc
 # silently wrong render: without Medium, 500 arrives as Regular.
 FACES=(Regular Medium SemiBold)
 
-# Basic Latin and Latin-1, Latin Extended-A, General Punctuation, Arrows,
-# Mathematical Operators, the diameter sign, Geometric Shapes.
-UNICODES="U+0000-017F,U+2000-206F,U+2190-21FF,U+2200-22FF,U+2300,U+25A0-25FF"
+# Basic Latin and Latin-1, Latin Extended-A, General Punctuation.
+UNICODES="U+0000-017F,U+2000-206F"
 
 for tool in pyftsubset curl unzip sha256sum git; do
     command -v "$tool" >/dev/null || die "$tool is not on PATH"
@@ -67,8 +64,8 @@ cd "$(git rev-parse --show-toplevel)"
 # A font bump moves no lockfile, so the release checklist's THIRD-PARTY.md
 # reconcile never fires for one. Checked here instead, before anything is
 # written: a notice that names the wrong version is worse than none.
-grep -q "^## Iosevka Aile $VERSION " THIRD-PARTY.md \
-    || die "THIRD-PARTY.md does not name Iosevka Aile $VERSION; update its entry first"
+grep -q "^## Ioskeley Mono $VERSION " THIRD-PARTY.md \
+    || die "THIRD-PARTY.md does not name Ioskeley Mono $VERSION; update its entry first"
 
 out=ui/fonts
 mkdir -p "$out"
@@ -82,15 +79,15 @@ echo "$SHA256  $work/$ARCHIVE" | sha256sum -c --quiet \
     || die "checksum mismatch for $ARCHIVE; update SHA256 only after verifying the release"
 
 for face in "${FACES[@]}"; do
-    src="IosevkaAile-$face.ttf"
-    unzip -q -o "$work/$ARCHIVE" "$src" -d "$work"
+    src="IoskeleyMonoNL-$face.ttf"
+    unzip -q -o -j "$work/$ARCHIVE" "Normal/Unhinted/$src" -d "$work"
     # The subsetter keeps name IDs 0-6 and drops the rest. 13 and 14 are the
     # OFL notice and the license URL: THIRD-PARTY.md carries both for the
     # binary, but a font file that leaves the tree on its own should still
     # say what it is licensed under. 16 is the typographic family, and it is
-    # load-bearing here — Medium and Semibold spell name ID 1 "Iosevka Aile
-    # Medium" and "Iosevka Aile Semibold", so only 16 puts them in the
-    # family the interface names. 17 keeps the matching subfamily.
+    # load-bearing here — Medium and Semibold spell name ID 1 "Ioskeley Mono
+    # NL Medium" and "Ioskeley Mono NL Semibold", so only 16 puts them in
+    # the family the interface names. 17 keeps the matching subfamily.
     pyftsubset "$work/$src" \
         --unicodes="$UNICODES" \
         --layout-features='' \
