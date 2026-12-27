@@ -9,7 +9,7 @@ Spectral runs a microphone you choose through the RNNoise neural network and exp
 ## Features
 
 - Real-time RNNoise denoising, with a voice-activity gate you can dial from off (denoise only) to strict
-- A native PipeWire virtual mic that any application can select, and that becomes your system default input when you enable it
+- A native PipeWire virtual mic that any application can select, and that can be your system's default input if you want it to
 - A built-in voice test — record yourself and compare original against filtered
 - Optional voice-processing switches, off by default: a rumble filter and automatic volume leveling
 - Settings persist across restarts, and your device is remembered by name, so it survives reboots and PipeWire restarts
@@ -31,8 +31,8 @@ Spectral installs through Nix, from the flake in this repository or as `spectral
 2. Select your input device from the list
 3. Adjust the threshold: higher values gate more strictly on voice activity
 4. Optionally flip any of the Voice Processing switches
-5. Click "Enable" — the virtual mic is created and becomes the system default input
-6. Applications that pin a specific device can select the virtual mic by name (default "Spectral-Mic"); "Rename"/"Reset" stage a new name, applied on the next Enable/Apply
+5. Click "Enable" to create the virtual mic
+6. Select the virtual mic in your application by its name (default "Spectral-Mic"), or turn on "System default" so that applications which follow your system's default input use it; "Rename"/"Reset" stage a new name, and both take effect on the next Enable/Apply
 
 > [!NOTE]
 > Everything except the voice test is also available from the terminal. The full reference is in [docs/CLI.md](docs/CLI.md).

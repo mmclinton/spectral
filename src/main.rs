@@ -274,6 +274,7 @@ struct AppliedSettings {
     mic_name: std::cell::RefCell<String>,
     rumble_filter: std::cell::Cell<bool>,
     auto_level: std::cell::Cell<bool>,
+    system_default: std::cell::Cell<bool>,
 }
 
 /// Snapshot of the staged control values, read from the UI properties, which
@@ -286,6 +287,7 @@ struct StagedSettings {
     mic_name: SharedString,
     rumble_filter: bool,
     auto_level: bool,
+    system_default: bool,
 }
 
 impl StagedSettings {
@@ -296,8 +298,15 @@ impl StagedSettings {
             mic_name: ui.get_mic_name_text(),
             rumble_filter: ui.get_rumble_filter(),
             auto_level: ui.get_auto_level(),
+            system_default: ui.get_system_default(),
         }
     }
+}
+
+/// What a switch should show after the daemon reported `reported`: that, or
+/// the user's own `staged` value when it is an edit they have yet to apply.
+fn unless_edited(staged: bool, applied: bool, reported: bool) -> bool {
+    if staged == applied { reported } else { staged }
 }
 
 /// Chip labels for every staged setting that diverges from the applied ones,
@@ -322,6 +331,9 @@ fn changed_settings(
     }
     if staged.auto_level != applied.auto_level.get() {
         changed.push("auto level");
+    }
+    if staged.system_default != applied.system_default.get() {
+        changed.push("system default");
     }
     changed
 }
@@ -409,6 +421,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                     threshold: 50,
                     rumble_filter: false,
                     auto_level: false,
+                    system_default: false,
                     capture_detached: false,
                     is_recording: false,
                     is_playing_original: false,
@@ -454,6 +467,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
     ui.set_slider_value(daemon_state.threshold);
     ui.set_rumble_filter(daemon_state.rumble_filter);
     ui.set_auto_level(daemon_state.auto_level);
+    ui.set_system_default(daemon_state.system_default);
 
     let last_valid_mic_name = Rc::new(std::cell::RefCell::new(daemon_state.mic_name.clone()));
 
@@ -468,6 +482,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         mic_name: std::cell::RefCell::new(daemon_state.mic_name.clone()),
         rumble_filter: std::cell::Cell::new(daemon_state.rumble_filter),
         auto_level: std::cell::Cell::new(daemon_state.auto_level),
+        system_default: std::cell::Cell::new(daemon_state.system_default),
     });
     let current_status = Rc::new(std::cell::Cell::new(daemon_state.status));
     // The poll's cache of the daemon's sticky last_error (display-on-change
@@ -553,6 +568,17 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    ui.on_system_default_changed({
+        let ui_weak = ui_weak.clone();
+        let devices = filtered_devices.clone();
+        let applied = applied.clone();
+        move |_checked| {
+            if let Some(ui) = ui_weak.upgrade() {
+                refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
+            }
+        }
+    });
+
     ui.on_rename_clicked({
         let ui_weak = ui_weak.clone();
         let devices = filtered_devices.clone();
@@ -590,6 +616,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                 let threshold = ui.get_slider_value();
                 let rumble_filter = ui.get_rumble_filter();
                 let auto_level = ui.get_auto_level();
+                let system_default = ui.get_system_default();
                 let mic_name = ui.get_mic_name_text().to_string();
                 if mic_name.is_empty() {
                     eprintln!("Cannot enable: mic name is empty");
@@ -625,12 +652,14 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                                 threshold: Some(threshold),
                                 rumble_filter: Some(rumble_filter),
                                 auto_level: Some(auto_level),
+                                system_default: Some(system_default),
                             }) {
                                 Ok(DaemonResponse::Ok) => {
                                     applied.threshold.set(threshold);
                                     *applied.device_node_name.borrow_mut() = Some(device_node_name);
                                     applied.rumble_filter.set(rumble_filter);
                                     applied.auto_level.set(auto_level);
+                                    applied.system_default.set(system_default);
                                     *applied.mic_name.borrow_mut() = mic_name;
                                     *last_daemon_error.borrow_mut() = None;
                                     current_status.set(Status::Active);
@@ -894,14 +923,24 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         // this window is open; the applied cache must track
                         // daemon truth or the chips diff against stale
                         // values and Apply silently reverts the other
-                        // client's change. Staged UI properties are never
-                        // written from here — the chips carry the drift.
+                        // client's change. Staged UI properties are not
+                        // written from here — the chips carry the drift —
+                        // except for the system default switch, below.
                         if *applied.device_node_name.borrow() != state.device_node_name {
                             *applied.device_node_name.borrow_mut() = state.device_node_name.clone();
                         }
                         applied.threshold.set(state.threshold);
                         applied.rumble_filter.set(state.rumble_filter);
                         applied.auto_level.set(state.auto_level);
+                        // The chips are hidden while the mic is off, so a stale
+                        // switch would go unnoticed, and enabling with it
+                        // would move the system's default input.
+                        ui.set_system_default(unless_edited(
+                            ui.get_system_default(),
+                            applied.system_default.get(),
+                            state.system_default,
+                        ));
+                        applied.system_default.set(state.system_default);
                         if *applied.mic_name.borrow() != state.mic_name {
                             *applied.mic_name.borrow_mut() = state.mic_name.clone();
                         }
@@ -1046,6 +1085,7 @@ mod tests {
             mic_name: mic_name.into(),
             rumble_filter,
             auto_level,
+            system_default: false,
         }
     }
 
@@ -1062,6 +1102,7 @@ mod tests {
             mic_name: std::cell::RefCell::new(mic_name.to_string()),
             rumble_filter: std::cell::Cell::new(rumble_filter),
             auto_level: std::cell::Cell::new(auto_level),
+            system_default: std::cell::Cell::new(false),
         }
     }
 
@@ -1112,6 +1153,16 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_follows_the_daemon_until_the_user_edits_it() {
+        for reported in [true, false] {
+            for value in [true, false] {
+                assert_eq!(unless_edited(value, value, reported), reported);
+                assert_eq!(unless_edited(value, !value, reported), value);
+            }
+        }
+    }
+
+    #[test]
     fn no_chips_when_staged_settings_match_applied() {
         let devices = [device(10, "A")];
         let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, false);
@@ -1129,6 +1180,13 @@ mod tests {
             (staged(0, 50, "Denoised", false, false), "mic name"),
             (staged(1, 50, "Spectral-Mic", false, false), "input source"),
             (staged(0, 50, "Spectral-Mic", false, true), "auto level"),
+            (
+                StagedSettings {
+                    system_default: true,
+                    ..staged(0, 50, "Spectral-Mic", false, false)
+                },
+                "system default",
+            ),
         ];
         for (staged, expected) in cases {
             assert_eq!(changed_settings(&staged, &devices, &applied), [expected]);
@@ -1139,7 +1197,10 @@ mod tests {
     fn chip_labels_follow_the_footer_canonical_order() {
         let devices = [device(10, "A"), device(20, "B")];
         let applied = applied(Some("node.A"), 50, "Spectral-Mic", false, false);
-        let staged = staged(1, 80, "Denoised", true, true);
+        let staged = StagedSettings {
+            system_default: true,
+            ..staged(1, 80, "Denoised", true, true)
+        };
         assert_eq!(
             changed_settings(&staged, &devices, &applied),
             [
@@ -1147,7 +1208,8 @@ mod tests {
                 "rumble filter",
                 "mic name",
                 "input source",
-                "auto level"
+                "auto level",
+                "system default"
             ]
         );
     }

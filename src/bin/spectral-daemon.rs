@@ -4,7 +4,7 @@
 //!
 //! LOCK ORDERING CONVENTION: to prevent deadlocks, always acquire locks in
 //! this order (the atomics — `state.threshold_val`, `state.rumble_filter`,
-//! `state.auto_level` — are exempt):
+//! `state.auto_level`, `state.system_default` — are exempt):
 //!
 //! 1. `state.mic_name`
 //! 2. `state.selected_device_id`
@@ -17,7 +17,9 @@
 //!
 //! Keep guard scopes minimal; never hold two locks longer than necessary.
 
-use spectral_lib::platform::audio_devices::{find_node, get_node_details};
+use spectral_lib::platform::audio_devices::{
+    find_node, get_node_details, hand_back_default_source,
+};
 use spectral_lib::platform::audio_processor::VirtualMic;
 use spectral_lib::platform::ipc::{
     DaemonCommand, DaemonResponse, DaemonServer, DaemonState, PROTOCOL_VERSION, SPECTRAL_VERSION,
@@ -127,6 +129,9 @@ fn main() {
         state
             .auto_level
             .store(persisted.auto_level, Ordering::Relaxed);
+        state
+            .system_default
+            .store(persisted.system_default, Ordering::Relaxed);
         *lock_or_recover(&state.mic_name) = persisted.mic_name.clone();
         *lock_or_recover(&state.selected_device_id) = persisted.device_id;
         *lock_or_recover(&state.device_node_name) = persisted.device_node_name.clone();
@@ -214,6 +219,7 @@ struct EnableRequest {
     threshold: Option<i32>,
     rumble_filter: Option<bool>,
     auto_level: Option<bool>,
+    system_default: Option<bool>,
 }
 
 /// Which handle `handle_enable` should resolve the capture device from.
@@ -260,7 +266,9 @@ fn handle_enable(
         threshold,
         rumble_filter,
         auto_level,
+        system_default,
     } = request;
+    let previous_mic_name = lock_or_recover(&state.mic_name).clone();
     let mic_name = match mic_name {
         Some(name) => {
             if !is_valid_mic_name(&name) {
@@ -269,7 +277,7 @@ fn handle_enable(
             }
             name
         }
-        None => lock_or_recover(&state.mic_name).clone(),
+        None => previous_mic_name.clone(),
     };
     let threshold = match threshold {
         Some(t) => t.clamp(0, 100),
@@ -317,6 +325,34 @@ fn handle_enable(
     *lock_or_recover(&state.selected_device_id) = Some(device_id);
     *lock_or_recover(&state.device_node_name) = Some(device_node_name.clone());
 
+    let mut mic_guard = lock_or_recover(virtual_mic);
+    if let Some(mic) = mic_guard.take() {
+        mic.stop();
+    }
+
+    // Read under the mic's lock, so that of two clients enabling at once the
+    // second acts on what the first left behind.
+    let was_system_default = state.system_default.load(Ordering::Relaxed);
+    let mut system_default = system_default.unwrap_or(was_system_default);
+    // Only on the switch from on to off: with the setting off, a default the
+    // user chose in their sound settings is theirs, this mic included.
+    // Between the two mics, because the input to go back to is the one the
+    // session manager picks while neither exists.
+    if was_system_default
+        && !system_default
+        && let Err(e) = hand_back_default_source(&previous_mic_name, &device_node_name)
+    {
+        eprintln!(
+            "[daemon] warning: failed to hand the default input back, leaving system default on: {e}"
+        );
+        // Recorded as off, the mic would keep the default and switching it
+        // off again would do nothing.
+        system_default = true;
+    }
+    state
+        .system_default
+        .store(system_default, Ordering::Relaxed);
+
     if let Err(e) = save_state(&PersistedState {
         device_id: Some(device_id),
         device_node_name: Some(device_node_name.clone()),
@@ -324,13 +360,9 @@ fn handle_enable(
         threshold,
         rumble_filter,
         auto_level,
+        system_default,
     }) {
         eprintln!("[daemon] failed to persist settings: {e}");
-    }
-
-    let mut mic_guard = lock_or_recover(virtual_mic);
-    if let Some(mic) = mic_guard.take() {
-        mic.stop();
     }
 
     match VirtualMic::create(state.clone(), &device_node_name, &mic_name, channels) {
@@ -367,6 +399,7 @@ fn handle_client(
                         threshold,
                         rumble_filter,
                         auto_level,
+                        system_default,
                     } => handle_enable(
                         &state,
                         &virtual_mic,
@@ -377,6 +410,7 @@ fn handle_client(
                             threshold,
                             rumble_filter,
                             auto_level,
+                            system_default,
                         },
                     ),
                     DaemonCommand::Disable => {
@@ -470,6 +504,7 @@ fn handle_client(
                         let threshold = state.threshold_val.load(Ordering::Relaxed);
                         let rumble_filter = state.rumble_filter.load(Ordering::Relaxed);
                         let auto_level = state.auto_level.load(Ordering::Relaxed);
+                        let system_default = state.system_default.load(Ordering::Relaxed);
                         let mic_name = lock_or_recover(&state.mic_name).clone();
                         let device_id = *lock_or_recover(&state.selected_device_id);
                         let device_node_name = lock_or_recover(&state.device_node_name).clone();
@@ -484,6 +519,7 @@ fn handle_client(
                             threshold,
                             rumble_filter,
                             auto_level,
+                            system_default,
                             capture_detached,
                             is_recording,
                             is_playing_original,

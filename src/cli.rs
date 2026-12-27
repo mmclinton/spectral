@@ -24,6 +24,7 @@ pub enum CliCommand {
         mic_name: Option<String>,
         rumble_filter: Option<bool>,
         auto_level: Option<bool>,
+        system_default: Option<bool>,
     },
     Disable,
     Status,
@@ -74,12 +75,13 @@ Commands:
 
 Flags for `enable` — all optional; an omitted flag keeps its last value, so a
 bare `spectral enable` reuses the whole remembered setup:
-      --device <ID>             Input device to capture; see `spectral devices`
-      --threshold <{range}>       Voice gate threshold; {THRESHOLD_MIN} = denoise only
-      --mic-name <NAME>         Virtual mic name;
-                                {rule}
-      --rumble-filter <{toggle}>  Cut rumble below ~90 Hz before denoising
-      --auto-level <{toggle}>     Even out volume; peak limiter as the ceiling
+      --device <ID>              Input device to capture; see `spectral devices`
+      --threshold <{range}>        Voice gate threshold; {THRESHOLD_MIN} = denoise only
+      --mic-name <NAME>          Virtual mic name;
+                                 {rule}
+      --rumble-filter <{toggle}>   Cut rumble below ~90 Hz before denoising
+      --auto-level <{toggle}>      Even out volume; peak limiter as the ceiling
+      --system-default <{toggle}>  Make the virtual mic the default input
 
 Options, in place of a command rather than alongside one:
   -h, --help     Show this help
@@ -132,12 +134,13 @@ const SUBCOMMANDS: [&str; 5] = [
     COMMANDS[3].0,
     COMMANDS[4].0,
 ];
-const ENABLE_FLAGS: [&str; 5] = [
+const ENABLE_FLAGS: [&str; 6] = [
     "--device",
     "--threshold",
     "--mic-name",
     "--rumble-filter",
     "--auto-level",
+    "--system-default",
 ];
 
 /// The `--threshold` range, spelled once. The parser's bounds check, both
@@ -263,6 +266,7 @@ where
     let mut mic_name: Option<String> = None;
     let mut rumble_filter: Option<bool> = None;
     let mut auto_level: Option<bool> = None;
+    let mut system_default: Option<bool> = None;
 
     while let Some(arg) = args.next() {
         let arg = arg?;
@@ -320,6 +324,13 @@ where
                 let value = take_value(args, inline, "--auto-level")?;
                 auto_level = Some(parse_toggle(&value, "--auto-level")?);
             }
+            "--system-default" => {
+                if system_default.is_some() {
+                    return Err("duplicate flag --system-default".to_string());
+                }
+                let value = take_value(args, inline, "--system-default")?;
+                system_default = Some(parse_toggle(&value, "--system-default")?);
+            }
             other => return Err(unknown("unexpected argument", other, &ENABLE_FLAGS)),
         }
     }
@@ -330,6 +341,7 @@ where
         mic_name,
         rumble_filter,
         auto_level,
+        system_default,
     })
 }
 
@@ -448,6 +460,7 @@ fn execute(command: CliCommand, out: &mut Output<impl Write>) -> ExitCode {
             mic_name,
             rumble_filter,
             auto_level,
+            system_default,
         } => run_enable(
             out,
             device_id,
@@ -455,6 +468,7 @@ fn execute(command: CliCommand, out: &mut Output<impl Write>) -> ExitCode {
             mic_name,
             rumble_filter,
             auto_level,
+            system_default,
         ),
         CliCommand::Disable => run_disable(out),
         CliCommand::Status => run_status(out),
@@ -493,6 +507,7 @@ fn run_enable(
     mic_name: Option<String>,
     rumble_filter: Option<bool>,
     auto_level: Option<bool>,
+    system_default: Option<bool>,
 ) -> ExitCode {
     let mut connection = match daemon_launch::connect_and_fetch_state() {
         Ok(connection) => connection,
@@ -509,6 +524,7 @@ fn run_enable(
         threshold,
         rumble_filter,
         auto_level,
+        system_default,
     }) {
         Ok(DaemonResponse::Ok) => {
             writeln!(out, "noise suppression enabled");
@@ -631,6 +647,11 @@ fn print_status(out: &mut Output<impl Write>, state: &DaemonState) {
         "auto level:       {}",
         if state.auto_level { "on" } else { "off" }
     );
+    writeln!(
+        out,
+        "system default:   {}",
+        if state.system_default { "on" } else { "off" }
+    );
     if let Some(error) = &state.last_error {
         writeln!(out, "last error:       {error}");
     }
@@ -707,6 +728,9 @@ mod tests {
     use spectral_lib::platform::{ipc, persistence};
     use spectral_lib::state::MIC_NAME_MAX_LEN;
 
+    /// The [`ENABLE_FLAGS`] that take [`TOGGLE_ON`] or [`TOGGLE_OFF`].
+    const TOGGLE_FLAGS: [&str; 3] = ["--rumble-filter", "--auto-level", "--system-default"];
+
     fn p(args: &[&str]) -> Result<CliCommand, String> {
         parse(args.iter().map(OsString::from))
     }
@@ -731,6 +755,7 @@ mod tests {
             threshold: 50,
             rumble_filter: true,
             auto_level: false,
+            system_default: true,
             capture_detached: false,
             is_recording: false,
             is_playing_original: false,
@@ -1304,7 +1329,7 @@ mod tests {
             "spectral.bash does not complete --device to the device ids"
         );
         let pair = format!("'{TOGGLE_ON} {TOGGLE_OFF}'");
-        for flag in ["--rumble-filter", "--auto-level"] {
+        for flag in TOGGLE_FLAGS {
             assert!(
                 action(flag).contains(&pair),
                 "spectral.bash does not complete {flag} to {pair}"
@@ -1343,7 +1368,7 @@ mod tests {
             "spectral.zsh does not complete --device to the devices"
         );
         let pair = format!(":({TOGGLE_ON} {TOGGLE_OFF})'");
-        for flag in ["--rumble-filter", "--auto-level"] {
+        for flag in TOGGLE_FLAGS {
             assert!(
                 spec(flag).contains(&pair),
                 "spectral.zsh does not complete {flag} to {pair}"
@@ -1487,13 +1512,13 @@ mod tests {
                 completion
                     .long_options
                     .iter()
-                    .any(|option| option == "--rumble-filter" || option == "--auto-level")
+                    .any(|option| TOGGLE_FLAGS.contains(&option.as_str()))
             })
             .flat_map(|completion| completion.arguments.iter().map(String::as_str))
             .collect();
         assert_eq!(
             offered,
-            [TOGGLE_ON, TOGGLE_OFF, TOGGLE_ON, TOGGLE_OFF],
+            [TOGGLE_ON, TOGGLE_OFF].repeat(TOGGLE_FLAGS.len()),
             "the fish completions offer a toggle value set the parser does not accept"
         );
     }
@@ -1636,6 +1661,7 @@ mod tests {
                 mic_name: None,
                 rumble_filter: None,
                 auto_level: None,
+                system_default: None,
             })
         );
     }
@@ -1648,6 +1674,7 @@ mod tests {
             mic_name: Some("My-Mic_2".to_string()),
             rumble_filter: Some(false),
             auto_level: Some(true),
+            system_default: Some(false),
         });
         assert_eq!(
             p(&[
@@ -1661,7 +1688,9 @@ mod tests {
                 "--rumble-filter",
                 "off",
                 "--auto-level",
-                "on"
+                "on",
+                "--system-default",
+                "off"
             ]),
             expected
         );
@@ -1672,7 +1701,8 @@ mod tests {
                 "--threshold=70",
                 "--mic-name=My-Mic_2",
                 "--rumble-filter=off",
-                "--auto-level=on"
+                "--auto-level=on",
+                "--system-default=off"
             ]),
             expected
         );
@@ -1693,6 +1723,8 @@ mod tests {
         assert!(p(&["enable", "--rumble-filter=on", "--rumble-filter=on"]).is_err());
         assert!(p(&["enable", "--auto-level", "yes"]).is_err());
         assert!(p(&["enable", "--auto-level=on", "--auto-level=off"]).is_err());
+        assert!(p(&["enable", "--system-default", "yes"]).is_err());
+        assert!(p(&["enable", "--system-default=on", "--system-default=on"]).is_err());
     }
 
     #[test]

@@ -77,6 +77,8 @@ pub enum DaemonCommand {
         rumble_filter: Option<bool>,
         /// Auto-level stage on/off.
         auto_level: Option<bool>,
+        /// Whether enabling takes the system's default input.
+        system_default: Option<bool>,
     },
     /// Tears the virtual mic down.
     Disable,
@@ -137,6 +139,10 @@ pub struct DaemonState {
     /// Auto-level stage on/off; defaulted for the same reason.
     #[serde(default)]
     pub auto_level: bool,
+    /// Whether enabling makes the virtual mic the system's default input.
+    /// A daemon from before the setting always did.
+    #[serde(default = "super::persistence::system_default_before_it_was_a_setting")]
+    pub system_default: bool,
     /// Whether the mic is up but silent while it waits for its capture
     /// device to return. Defaulted so a pre-1.0 daemon's payload
     /// still parses; an older client that does not read it simply shows the
@@ -532,6 +538,10 @@ mod tests {
         assert_eq!(state.last_error, None);
         assert!(!state.rumble_filter);
         assert!(!state.auto_level);
+        assert!(
+            state.system_default,
+            "a daemon without the setting always took the default"
+        );
         assert!(!state.capture_detached);
     }
 
@@ -568,6 +578,7 @@ mod tests {
                 threshold,
                 rumble_filter,
                 auto_level,
+                system_default,
             } => {
                 assert_eq!(device_id, Some(5));
                 assert_eq!(device_node_name, None, "a later version added this field");
@@ -575,6 +586,7 @@ mod tests {
                 assert_eq!(threshold, Some(70));
                 assert_eq!(rumble_filter, None, "0.5 added this field");
                 assert_eq!(auto_level, None, "0.5 added this field");
+                assert_eq!(system_default, None, "a later version added this field");
             }
             other => panic!("expected Enable, got {other:?}"),
         }
@@ -616,6 +628,7 @@ mod tests {
                 threshold: None,
                 rumble_filter: None,
                 auto_level: None,
+                system_default: None,
             },
             DaemonCommand::Enable {
                 device_id: Some(5),
@@ -624,6 +637,7 @@ mod tests {
                 threshold: Some(70),
                 rumble_filter: Some(true),
                 auto_level: Some(false),
+                system_default: Some(true),
             },
             DaemonCommand::Disable,
             DaemonCommand::GetState,
@@ -660,11 +674,12 @@ mod tests {
                 threshold: None,
                 rumble_filter: None,
                 auto_level: None,
+                system_default: None,
             } => {
-                r#"{"Enable":{"device_id":null,"device_node_name":null,"mic_name":null,"threshold":null,"rumble_filter":null,"auto_level":null}}"#
+                r#"{"Enable":{"device_id":null,"device_node_name":null,"mic_name":null,"threshold":null,"rumble_filter":null,"auto_level":null,"system_default":null}}"#
             }
             DaemonCommand::Enable { .. } => {
-                r#"{"Enable":{"device_id":5,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"My-Mic","threshold":70,"rumble_filter":true,"auto_level":false}}"#
+                r#"{"Enable":{"device_id":5,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"My-Mic","threshold":70,"rumble_filter":true,"auto_level":false,"system_default":true}}"#
             }
             DaemonCommand::Disable => r#""Disable""#,
             DaemonCommand::GetState => r#""GetState""#,
@@ -692,6 +707,7 @@ mod tests {
             threshold: 80,
             rumble_filter: true,
             auto_level: false,
+            system_default: true,
             capture_detached: false,
             is_recording: false,
             is_playing_original: false,
@@ -713,6 +729,7 @@ mod tests {
             threshold: 50,
             rumble_filter: false,
             auto_level: false,
+            system_default: false,
             capture_detached: false,
             is_recording: false,
             is_playing_original: false,
@@ -732,6 +749,7 @@ mod tests {
             threshold: 80,
             rumble_filter: true,
             auto_level: false,
+            system_default: true,
             capture_detached: false,
             is_recording: false,
             is_playing_original: false,
@@ -766,19 +784,19 @@ mod tests {
                 status: Status::Active,
                 ..
             }) => {
-                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Active","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":true,"last_error":"pipeline died"}}"#
+                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Active","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"system_default":true,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":true,"last_error":"pipeline died"}}"#
             }
             DaemonResponse::State(DaemonState {
                 status: Status::Pending,
                 ..
             }) => {
-                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Pending","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
+                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Pending","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"system_default":true,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
             }
             DaemonResponse::State(DaemonState {
                 status: Status::Inactive,
                 ..
             }) => {
-                r#"{"State":{"protocol_version":2,"daemon_version":null,"status":"Inactive","device_id":null,"device_node_name":null,"mic_name":"Spectral-Mic","threshold":50,"rumble_filter":false,"auto_level":false,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
+                r#"{"State":{"protocol_version":2,"daemon_version":null,"status":"Inactive","device_id":null,"device_node_name":null,"mic_name":"Spectral-Mic","threshold":50,"rumble_filter":false,"auto_level":false,"system_default":false,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
             }
             DaemonResponse::Error(_) => r#"{"Error":"no such device"}"#,
         }
@@ -797,6 +815,7 @@ mod tests {
             threshold: None,
             rumble_filter: None,
             auto_level: None,
+            system_default: None,
         });
         match back {
             DaemonCommand::Enable { mic_name, .. } => assert_eq!(mic_name.as_deref(), Some(name)),

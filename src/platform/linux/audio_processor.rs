@@ -152,6 +152,7 @@ impl VirtualMic {
             let rule = mic_name_rule();
             return Err(format!("Invalid mic name {virtual_name:?}: {rule}").into());
         }
+        let system_default = state.system_default.load(Ordering::Relaxed);
         let processor = AudioProcessor::new(state);
 
         let audio_pipeline =
@@ -160,7 +161,7 @@ impl VirtualMic {
 
         // The mic node exists once the pipeline is ready, so the configured
         // default targets a live name. Best-effort: never fails an enable.
-        if let Err(e) = set_default_source(virtual_name) {
+        if system_default && let Err(e) = set_default_source(virtual_name) {
             eprintln!("[daemon] warning: failed to set default source: {e}");
         }
 

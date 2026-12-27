@@ -1,17 +1,20 @@
-// Card staging the virtual mic's node name; nothing changes until Enable
-// (or Apply while active) recreates the mic under the staged name.
+// Card staging the virtual mic's node name and whether it becomes the
+// system's default input; nothing changes until Enable (or Apply while
+// active) recreates the mic that way.
 
-import { AppButton } from "controls.slint";
+import { AppButton, AppSwitch } from "controls.slint";
 import { Theme } from "theme.slint";
 
 export component MicNameCard inherits Rectangle {
     in property <string> default_mic_name;
     in-out property <string> mic_name_text;
     in-out property <bool> invalid_flash;
+    in-out property <bool> system_default;
 
     callback rename_clicked(string);
     callback reset_clicked(string);
     callback mic_name_text_changed(string);
+    callback system_default_changed(bool);
 
     background: Theme.panel;
     border-color: Theme.border;
@@ -22,11 +25,33 @@ export component MicNameCard inherits Rectangle {
         padding: 12px;
         spacing: 10px;
 
-        Text {
-            text: "Virtual Mic Name";
-            font-size: Theme.font_body;
-            font-weight: 700;
-            color: white;
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "Virtual Mic";
+                font-size: Theme.font_body;
+                font-weight: 700;
+                color: white;
+                vertical-alignment: center;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Text {
+                text: "System default";
+                font-size: Theme.font_body;
+                color: Theme.text_primary;
+                vertical-alignment: center;
+            }
+
+            AppSwitch {
+                label: "System default";
+                checked <=> root.system_default;
+                toggled => {
+                    root.system_default_changed(self.checked);
+                }
+            }
         }
 
         HorizontalLayout {

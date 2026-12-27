@@ -19,7 +19,7 @@ _spectral_devices() {
 _spectral() {
     local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD - 1]}
     local commands='enable disable status devices shutdown'
-    local flags='--device --threshold --mic-name --rumble-filter --auto-level'
+    local flags='--device --threshold --mic-name --rumble-filter --auto-level --system-default'
 
     # `=` is a word break, so `--device=4` reaches here as three words and
     # the flag taking the value sits one or two back from the cursor.
@@ -40,7 +40,7 @@ _spectral() {
             mapfile -t COMPREPLY < <(compgen -W "$(_spectral_devices)" -- "$cur")
             return
             ;;
-        --rumble-filter | --auto-level)
+        --rumble-filter | --auto-level | --system-default)
             mapfile -t COMPREPLY < <(compgen -W 'on off' -- "$cur")
             return
             ;;

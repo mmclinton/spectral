@@ -203,6 +203,7 @@ fn restore_command(replaced: &DaemonState, current: Status) -> Option<DaemonComm
             threshold: Some(replaced.threshold),
             rumble_filter: Some(replaced.rumble_filter),
             auto_level: Some(replaced.auto_level),
+            system_default: Some(replaced.system_default),
         }),
     }
 }
@@ -259,6 +260,7 @@ mod tests {
             threshold: 80,
             rumble_filter: true,
             auto_level: false,
+            system_default: false,
             capture_detached: false,
             is_recording: false,
             is_playing_original: false,
@@ -304,6 +306,7 @@ mod tests {
                 threshold: 65,
                 rumble_filter: true,
                 auto_level: true,
+                system_default: true,
                 ..state(PROTOCOL_VERSION, Some("0.0.1"))
             };
             match restore_command(&old, Status::Inactive) {
@@ -314,6 +317,7 @@ mod tests {
                     threshold,
                     rumble_filter,
                     auto_level,
+                    system_default,
                 }) => {
                     assert_eq!(device_id, None, "the durable node name names the device");
                     assert_eq!(
@@ -324,6 +328,7 @@ mod tests {
                     assert_eq!(threshold, Some(65));
                     assert_eq!(rumble_filter, Some(true));
                     assert_eq!(auto_level, Some(true));
+                    assert_eq!(system_default, Some(true));
                 }
                 other => panic!("{status:?} must restore with Enable, got {other:?}"),
             }

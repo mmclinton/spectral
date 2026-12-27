@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- A "System default" switch, and `--system-default on|off` for `spectral enable`, decide whether the virtual mic becomes your system's default input. Turning it off gives the default back to the input you used before.
+
 ### Changed
+- Enabling Spectral on a new install no longer takes over your system's default input: select the virtual mic in your application, or turn on "System default". If you already use Spectral, the switch starts on and nothing changes.
 - Spectral now goes idle when no application is using the virtual mic: it stops processing, uses no CPU for audio, and lets go of your input device until something opens the mic again. The virtual mic stays available throughout and the status still reads Active. With WirePlumber 0.5, a Bluetooth headset is no longer held in its lower-quality call mode for as long as Spectral is on; it switches when an application starts using the mic, which can take a moment.
 
 ### Fixed

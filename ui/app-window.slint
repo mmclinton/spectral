@@ -43,6 +43,7 @@ export component MainWindow inherits Window {
     in-out property <int> slider_value: 50;
     in-out property <bool> rumble_filter: false;
     in-out property <bool> auto_level: false;
+    in-out property <bool> system_default: false;
     in-out property <bool> is_recording: false;
     in-out property <bool> has_recording: false;
     in-out property <bool> is_playing_original: false;
@@ -65,6 +66,7 @@ export component MainWindow inherits Window {
     callback threshold_changed(int);
     callback rumble_filter_changed(bool);
     callback auto_level_changed(bool);
+    callback system_default_changed(bool);
     callback rename_clicked(string);
     callback reset_clicked(string);
     callback enable_clicked();
@@ -155,6 +157,10 @@ export component MainWindow inherits Window {
                     default_mic_name: root.default_mic_name;
                     mic_name_text <=> root.mic_name_text;
                     invalid_flash <=> root.mic_name_invalid_flash;
+                    system_default <=> root.system_default;
+                    system_default_changed(checked) => {
+                        root.system_default_changed(checked);
+                    }
                     rename_clicked(name) => {
                         root.rename_clicked(name);
                     }
