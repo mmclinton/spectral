@@ -221,27 +221,29 @@ fn stop_playback_and_recording_on_exit(ui: &MainWindow) {
     }
 }
 
-/// Whether the device at `idx` in the filtered list is the applied one,
-/// treating an out-of-range index as "no device" (matches only when none is
-/// applied). Compared by `node.name`, not by id: a replugged device is the
-/// same device to the user and keeps its name, while its id has moved, and
-/// an id comparison would raise a phantom "input source" change.
-fn device_matches_applied(
+/// The device in the selected row, or `None` when no row is selected.
+fn selected_device(idx: i32, devices: &[AudioDevice]) -> Option<&AudioDevice> {
+    usize::try_from(idx).ok().and_then(|idx| devices.get(idx))
+}
+
+/// The selected device, when it is another one than the applied. No
+/// selection is never an edit, because a row cannot be deselected: the
+/// applied device is missing from the list, and may come back to it.
+/// Compared by `node.name`, not by id: a replugged device is the same device
+/// to the user and keeps its name, while its id has moved, and an id
+/// comparison would raise a phantom "input source" change.
+fn picked_device<'a>(
     idx: i32,
-    devices: &[AudioDevice],
+    devices: &'a [AudioDevice],
     applied_node_name: &std::cell::RefCell<Option<String>>,
-) -> bool {
-    let applied = applied_node_name.borrow();
-    if idx >= 0 && (idx as usize) < devices.len() {
-        applied.as_deref() == Some(devices[idx as usize].node_name.as_str())
-    } else {
-        applied.is_none()
-    }
+) -> Option<&'a AudioDevice> {
+    selected_device(idx, devices)
+        .filter(|device| applied_node_name.borrow().as_deref() != Some(&device.node_name))
 }
 
 /// Where the device the daemon reports as selected sits in the list the
 /// window is showing, or -1 when it is not there. By `node.name`, for the
-/// same reason [`device_matches_applied`] and [`reresolve_selection`] are:
+/// same reason [`picked_device`] and [`reresolve_selection`] are:
 /// the daemon also reports a PipeWire id, but that one is deliberately
 /// allowed to go stale once the pipeline recovers a device on its own, and
 /// PipeWire hands freed ids out again — so matching on it either selects
@@ -259,9 +261,7 @@ fn selection_for_node_name(devices: &[AudioDevice], node_name: Option<&str>) -> 
 /// every replug, which is the whole reason the old device list read stale.
 /// No previous selection — or a device that really is gone — resolves to -1.
 fn reresolve_selection(old: &[AudioDevice], old_idx: i32, new: &[AudioDevice]) -> i32 {
-    usize::try_from(old_idx)
-        .ok()
-        .and_then(|idx| old.get(idx))
+    selected_device(old_idx, old)
         .and_then(|device| new.iter().position(|d| d.node_name == device.node_name))
         .map_or(-1, |idx| idx as i32)
 }
@@ -309,19 +309,17 @@ fn unless_edited<T: PartialEq>(staged: T, applied: T, reported: T) -> T {
     if staged == applied { reported } else { staged }
 }
 
-/// [`unless_edited`] for the source list, whose rows are only indices. No
-/// selection is never an edit, because a row cannot be deselected: the
-/// daemon's device was missing from the list, and may be back in it.
+/// [`unless_edited`] for the source list, whose rows are only indices.
 fn selection_unless_edited(
     staged: i32,
     devices: &[AudioDevice],
     applied_node_name: &std::cell::RefCell<Option<String>>,
     reported_node_name: Option<&str>,
 ) -> i32 {
-    if staged < 0 || device_matches_applied(staged, devices, applied_node_name) {
-        selection_for_node_name(devices, reported_node_name)
-    } else {
+    if picked_device(staged, devices, applied_node_name).is_some() {
         staged
+    } else {
+        selection_for_node_name(devices, reported_node_name)
     }
 }
 
@@ -397,7 +395,7 @@ fn changed_settings(
     if staged.mic_name.as_str() != applied.mic_name.borrow().as_str() {
         changed.push("mic name");
     }
-    if !device_matches_applied(staged.device_index, devices, &applied.device_node_name) {
+    if picked_device(staged.device_index, devices, &applied.device_node_name).is_some() {
         changed.push("input source");
     }
     if staged.auto_level != applied.auto_level.get() {
@@ -1309,11 +1307,13 @@ mod tests {
         let cases = [
             (1, &applied_some, false),
             (0, &applied_some, true),
-            // Out-of-range means "no device": a chip only when one is applied.
+            (0, &applied_none, true),
+            // No selection is not a choice: the applied device is missing
+            // from the list, and Apply could not send it either.
             (-1, &applied_none, false),
-            (-1, &applied_some, true),
+            (-1, &applied_some, false),
             (9, &applied_none, false),
-            (9, &applied_some, true),
+            (9, &applied_some, false),
         ];
         for (idx, applied, expect_chip) in cases {
             let changes = changed_settings(
@@ -1403,16 +1403,7 @@ mod tests {
     fn the_applied_device_matches_by_name_across_a_new_id() {
         let devices = vec![device(57, "Yeti")];
         let applied = std::cell::RefCell::new(Some("node.Yeti".to_string()));
-        assert!(device_matches_applied(0, &devices, &applied));
-    }
-
-    #[test]
-    fn an_out_of_range_index_matches_only_when_nothing_is_applied() {
-        let devices = vec![device(57, "Yeti")];
-        let none = std::cell::RefCell::new(None);
-        let some = std::cell::RefCell::new(Some("node.Yeti".to_string()));
-        assert!(device_matches_applied(-1, &devices, &none));
-        assert!(!device_matches_applied(-1, &devices, &some));
+        assert!(picked_device(0, &devices, &applied).is_none());
     }
 
     #[test]
