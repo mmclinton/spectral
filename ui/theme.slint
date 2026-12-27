@@ -13,6 +13,11 @@ export global Theme {
 
     // Rounded, because the renderer draws a circle between two pixel sizes
     // with flat sides. Half a unit is `u(1) / 2`.
+    //
+    // To center a circle in another shape, take its size from that shape and
+    // a gap in whole physical pixels. Two sizes rounded on their own can
+    // differ by an odd number of pixels, and then no position centers one in
+    // the other.
     pure public function u(units: int) -> length {
         return Math.round(units * self.scale) * 1px;
     }

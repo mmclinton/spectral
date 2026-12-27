@@ -178,9 +178,10 @@ component SwitchTrack inherits Rectangle {
     border-color: Theme.line_strong;
     background: root.checked ? Theme.text_muted : Theme.raised;
 
-    // Keeps the clear gap around the circle the same with and without a
-    // border. A wider gap makes the circle look smaller.
-    private property <length> inset: Theme.u(4) - 1px + root.border-width;
+    // Leaves the same clear gap around the circle with and without a border,
+    // because a wider one makes the circle look smaller. At a fractional
+    // display scale the two can still differ by a pixel.
+    private property <length> inset: Math.round((Theme.u(4) - 1px + root.border-width) / 1phx) * 1phx;
 
     Rectangle {
         x: root.checked ? parent.width - self.width - root.inset : root.inset;
@@ -286,9 +287,8 @@ export component AppSlider {
 
     callback changed(int);
 
-    // Built outward from the line, so that the handle and the line have the
-    // same middle at every scale.
-    private property <length> ring: Theme.u(4) + 2 * Theme.u(12);
+    // Built outward from the line, which keeps the handle level with it.
+    private property <length> ring: Theme.u(4) + 2 * Math.round(Theme.u(12) / 1phx) * 1phx;
     private property <length> travel: root.width - root.ring;
     private property <bool> by_keyboard: false;
     private property <float> fraction: root.maximum > root.minimum
@@ -371,8 +371,8 @@ export component AppSlider {
             background: Theme.bg;
 
             Rectangle {
-                x: Theme.u(4);
-                y: Theme.u(4);
+                x: Math.round(Theme.u(4) / 1phx) * 1phx;
+                y: self.x;
                 width: parent.width - 2 * self.x;
                 height: parent.height - 2 * self.y;
                 border-radius: self.width / 2;

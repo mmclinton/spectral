@@ -1772,6 +1772,7 @@ mod tests {
             // Already set when another test on this thread installed it first.
             slint::platform::set_platform(Box::new(OffscreenPlatform)).ok();
             let window = WINDOW.with(|w| w.clone());
+            window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
             window.set_size(PhysicalSize::new(width, height));
             window
         }
@@ -2486,8 +2487,9 @@ mod tests {
     /// all the same.
     mod circle_centering {
         use super::offscreen;
-        use slint::ComponentHandle;
+        use slint::platform::WindowEvent;
         use slint::platform::software_renderer::PremultipliedRgbaColor;
+        use slint::{ComponentHandle, PhysicalSize};
         use std::ops::Range;
 
         slint::slint! {
@@ -2547,7 +2549,27 @@ mod tests {
             }
         }
 
-        const SIZE: usize = 400;
+        const SIZE: f32 = 400.0;
+
+        /// What was drawn on a display of the scale `display`.
+        struct Frame {
+            pixels: Vec<PremultipliedRgbaColor>,
+            width: usize,
+            display: f32,
+        }
+
+        impl Frame {
+            /// All colors here are grays, so one channel tells them apart.
+            fn at(&self, x: usize, y: usize) -> u8 {
+                self.pixels[y * self.width + x].red
+            }
+
+            /// The pixels a range of lengths takes up.
+            fn pixels_in(&self, lengths: Range<u16>) -> Range<usize> {
+                let pixel = |length: u16| (f32::from(length) * self.display) as usize;
+                pixel(lengths.start)..pixel(lengths.end)
+            }
+        }
 
         #[derive(Debug, PartialEq)]
         struct Gaps {
@@ -2569,21 +2591,21 @@ mod tests {
         }
 
         /// The clear pixels on each side of the circle inside `columns` and
-        /// `rows`, up to an edge in the color `edge`. All colors here are
-        /// grays, so one channel tells them apart.
+        /// `rows`, up to an edge in the color `edge`.
         ///
         /// A blended pixel belongs to the color it is nearer to: the renderer
         /// smooths the top of a curve more than its sides.
         fn gaps(
-            frame: &[PremultipliedRgbaColor],
-            columns: Range<usize>,
-            rows: Range<usize>,
+            frame: &Frame,
+            columns: Range<u16>,
+            rows: Range<u16>,
             [circle, clear, edge]: [u8; 3],
         ) -> Gaps {
-            let at = |x: usize, y: usize| frame[y * SIZE + x].red;
-            let inside: Vec<(usize, usize)> = rows
+            let columns = frame.pixels_in(columns);
+            let inside: Vec<(usize, usize)> = frame
+                .pixels_in(rows)
                 .flat_map(|y| columns.clone().map(move |x| (x, y)))
-                .filter(|&(x, y)| at(x, y) == circle)
+                .filter(|&(x, y)| frame.at(x, y) == circle)
                 .collect();
             let middle = |values: Vec<usize>| {
                 let ends = values.iter().min().zip(values.iter().max());
@@ -2600,31 +2622,45 @@ mod tests {
                     .count()
             };
             Gaps {
-                left: run(&mut (0..x).rev().map(|x| at(x, y))),
-                right: run(&mut (x..SIZE).map(|x| at(x, y))),
-                above: run(&mut (0..y).rev().map(|y| at(x, y))),
-                below: run(&mut (y..SIZE).map(|y| at(x, y))),
+                left: run(&mut (0..x).rev().map(|x| frame.at(x, y))),
+                right: run(&mut (x..frame.width).map(|x| frame.at(x, y))),
+                above: run(&mut (0..y).rev().map(|y| frame.at(x, y))),
+                below: run(&mut (y..frame.width).map(|y| frame.at(x, y))),
             }
         }
 
-        /// Draw all of them at every scale the window goes through.
-        fn at_every_scale(check: impl Fn(&[PremultipliedRgbaColor], &str)) {
-            let window = offscreen::window(SIZE as u32, SIZE as u32);
-            let ui = CirclesUnderTest::new().unwrap();
-            ui.show().unwrap();
-            for step in 0..=25_u8 {
-                let scale = 1.0 + f32::from(step) * 0.005;
-                let text_scale = if step == 25 { scale } else { 1.0 };
-                for left in [20.0, 20.5] {
-                    ui.global::<Theme>().set_scale(scale);
-                    ui.global::<Theme>().set_text_scale(text_scale);
-                    ui.set_left(left);
-                    // The first frame starts the switch's circle moving to
-                    // where the new scale puts it.
-                    offscreen::draw(&window);
-                    offscreen::wait(1);
-                    let frame = offscreen::draw(&window);
-                    check(&frame, &format!("scale {scale}, left edge at {left}"));
+        /// Draw all of them at every scale the window goes through, on displays
+        /// of several scales.
+        fn at_every_scale(check: impl Fn(&Frame, &str)) {
+            for display in [1.0, 1.25, 1.5, 1.75] {
+                let width = (SIZE * display) as u32;
+                let window = offscreen::window(width, width);
+                let ui = CirclesUnderTest::new().unwrap();
+                ui.show().unwrap();
+                window.dispatch_event(WindowEvent::ScaleFactorChanged {
+                    scale_factor: display,
+                });
+                window.set_size(PhysicalSize::new(width, width));
+                for step in 0..=25_u8 {
+                    let scale = 1.0 + f32::from(step) * 0.005;
+                    let text_scale = if step == 25 { scale } else { 1.0 };
+                    for left in [20.0, 20.5] {
+                        ui.global::<Theme>().set_scale(scale);
+                        ui.global::<Theme>().set_text_scale(text_scale);
+                        ui.set_left(left);
+                        // A new scale sets the switch's circle moving. Let it
+                        // arrive.
+                        offscreen::wait(1);
+                        let frame = Frame {
+                            pixels: offscreen::draw(&window),
+                            width: width as usize,
+                            display,
+                        };
+                        check(
+                            &frame,
+                            &format!("scale {scale}, left edge at {left}, display at {display}"),
+                        );
+                    }
                 }
             }
         }
@@ -2641,14 +2677,17 @@ mod tests {
         #[test]
         fn a_switch_leaves_the_same_gap_around_its_circle_on_and_off() {
             at_every_scale(|frame, setup| {
-                let on = gaps(frame, 22..85, 2..56, [ON_FILL, TEXT_MUTED, PANEL]);
-                let off = gaps(frame, 22..85, 82..136, [TEXT_MUTED, RAISED, LINE_STRONG]);
-                assert_eq!(
-                    [on.right, on.above, on.below],
-                    [off.left, off.above, off.below],
-                    "on and off differ at {setup}"
+                let on = gaps(frame, 28..85, 10..50, [ON_FILL, TEXT_MUTED, PANEL]);
+                let off = gaps(frame, 28..85, 90..130, [TEXT_MUTED, RAISED, LINE_STRONG]);
+                assert_eq!([on.above, on.below], [on.right; 2], "on at {setup}");
+                assert_eq!([off.above, off.below], [off.left; 2], "off at {setup}");
+                // The border is no whole number of pixels on the other
+                // displays, so there the two can come out one apart.
+                let apart = usize::from(frame.display > 1.0);
+                assert!(
+                    on.right.abs_diff(off.left) <= apart,
+                    "{on:?} and {off:?} differ at {setup}"
                 );
-                assert_eq!([on.above, on.below], [on.right; 2], "off center at {setup}");
             });
         }
 
@@ -2667,8 +2706,11 @@ mod tests {
                 assert_eq!(handle, Gaps::even(handle.left), "at {setup}");
 
                 // Beside the handle, the line is all there is.
-                let middle = |x: usize, color: u8| {
-                    let mut rows = (150..200).filter(|y| frame[y * SIZE + x].red == color);
+                let middle = |x: u16, color: u8| {
+                    let x = frame.pixels_in(x..x).start;
+                    let mut rows = frame
+                        .pixels_in(150..200)
+                        .filter(|&y| frame.at(x, y) == color);
                     let first = rows.next().expect("nothing drawn");
                     first + rows.next_back().unwrap_or(first)
                 };

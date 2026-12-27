@@ -41,8 +41,8 @@ component DeviceRow inherits Rectangle {
         border-color: root.selected ? Theme.text : Theme.line_strong;
 
         if root.selected: Rectangle {
-            x: Theme.u(4);
-            y: Theme.u(4);
+            x: Math.round(Theme.u(4) / 1phx) * 1phx;
+            y: self.x;
             width: parent.width - 2 * self.x;
             height: parent.height - 2 * self.y;
             border-radius: self.width / 2;
