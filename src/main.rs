@@ -303,6 +303,12 @@ impl StagedSettings {
     }
 }
 
+/// What a switch should show after the daemon reported `reported`: that, or
+/// the user's own `staged` value when it is an edit they have yet to apply.
+fn unless_edited(staged: bool, applied: bool, reported: bool) -> bool {
+    if staged == applied { reported } else { staged }
+}
+
 /// Chip labels for every staged setting that diverges from the applied ones,
 /// in the footer's canonical order. Empty means everything matches.
 fn changed_settings(
@@ -917,14 +923,23 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         // this window is open; the applied cache must track
                         // daemon truth or the chips diff against stale
                         // values and Apply silently reverts the other
-                        // client's change. Staged UI properties are never
-                        // written from here — the chips carry the drift.
+                        // client's change. Staged UI properties are not
+                        // written from here — the chips carry the drift —
+                        // except for the system default switch, below.
                         if *applied.device_node_name.borrow() != state.device_node_name {
                             *applied.device_node_name.borrow_mut() = state.device_node_name.clone();
                         }
                         applied.threshold.set(state.threshold);
                         applied.rumble_filter.set(state.rumble_filter);
                         applied.auto_level.set(state.auto_level);
+                        // The chips are hidden while the mic is off, so a stale
+                        // switch would go unnoticed, and enabling with it
+                        // would move the system's default input.
+                        ui.set_system_default(unless_edited(
+                            ui.get_system_default(),
+                            applied.system_default.get(),
+                            state.system_default,
+                        ));
                         applied.system_default.set(state.system_default);
                         if *applied.mic_name.borrow() != state.mic_name {
                             *applied.mic_name.borrow_mut() = state.mic_name.clone();
@@ -1135,6 +1150,16 @@ mod tests {
         assert_eq!(kept(&filter_devices(&devices, "Not-Built")), [10, 11, 12]);
         // And an empty input stays empty.
         assert!(filter_devices(&[], "Spectral-Mic").is_empty());
+    }
+
+    #[test]
+    fn a_switch_follows_the_daemon_until_the_user_edits_it() {
+        for reported in [true, false] {
+            for value in [true, false] {
+                assert_eq!(unless_edited(value, value, reported), reported);
+                assert_eq!(unless_edited(value, !value, reported), value);
+            }
+        }
     }
 
     #[test]
