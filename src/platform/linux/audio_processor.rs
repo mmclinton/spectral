@@ -191,6 +191,14 @@ impl VirtualMic {
             .is_some_and(NativeAudioPipeline::is_detached)
     }
 
+    /// Whether an application has the mic open; `false` when there is no
+    /// pipeline at all.
+    pub fn is_in_use(&self) -> bool {
+        self.audio_pipeline
+            .as_ref()
+            .is_some_and(NativeAudioPipeline::is_in_use)
+    }
+
     /// Tear down the mic: stopping the pipeline thread drops the PipeWire
     /// connection, which destroys the mic node, streams, and feed link.
     pub fn stop(mut self) {

@@ -262,6 +262,7 @@ mod tests {
             auto_level: false,
             system_default: false,
             capture_detached: false,
+            in_use: None,
             is_recording: false,
             is_playing_original: false,
             is_playing_filtered: false,

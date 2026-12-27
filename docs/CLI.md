@@ -6,11 +6,13 @@ The `spectral` binary is also a command-line client for everything but the voice
 | --- | --- | --- |
 | `spectral devices` | Lists input devices: id, channels, name | Needs none; it reads the PipeWire registry |
 | `spectral enable` | Creates the virtual mic ([flags](#enable-flags) below) | Starts one, as the GUI does when it opens |
-| `spectral status` | Shows the state, device, mic name, threshold and toggles | Reports that none is running |
+| `spectral status` | Shows the state, whether the mic is in use, device, mic name, threshold and toggles | Reports that none is running |
 | `spectral disable` | Tears the virtual mic down | Reports that none is running |
 | `spectral shutdown` | Stops the daemon | Reports that none is running |
 
 `spectral --help` prints the same reference, and `spectral --version` the version. `man spectral` covers the same ground and adds the file locations. A Flatpak has neither the man page nor the shell completions, and its command takes another name: see [packaging/flatpak](../packaging/flatpak/README.md).
+
+In `spectral status`, `status` says whether the virtual mic is on, and `in use` whether something has it open: `yes`, `no (idle)` while it is on and waiting, or `no` when it is off. An application that keeps the mic open while muted counts, and so does the voice test.
 
 ## Shell completions
 

@@ -634,6 +634,9 @@ fn print_status(out: &mut Output<impl Write>, state: &DaemonState) {
     } else {
         writeln!(out, "status:           {status}");
     }
+    if let Some(in_use) = describe_use(state) {
+        writeln!(out, "in use:           {in_use}");
+    }
     writeln!(out, "device:           {}", describe_device(state));
     writeln!(out, "mic name:         {}", state.mic_name);
     writeln!(out, "threshold:        {}%", state.threshold);
@@ -655,6 +658,16 @@ fn print_status(out: &mut Output<impl Write>, state: &DaemonState) {
     if let Some(error) = &state.last_error {
         writeln!(out, "last error:       {error}");
     }
+}
+
+/// Whether an application has the virtual mic open, or `None` when the
+/// daemon cannot tell.
+fn describe_use(state: &DaemonState) -> Option<&'static str> {
+    Some(match (state.in_use?, state.status) {
+        (true, _) => "yes",
+        (false, Status::Inactive) => "no",
+        (false, Status::Active | Status::Pending) => "no (idle)",
+    })
 }
 
 /// Best-effort human description of the daemon's device; enumeration
@@ -757,6 +770,7 @@ mod tests {
             auto_level: false,
             system_default: true,
             capture_detached: false,
+            in_use: None,
             is_recording: false,
             is_playing_original: false,
             is_playing_filtered: false,
@@ -1746,6 +1760,25 @@ mod tests {
     fn duplicate_and_valueless_flags_are_rejected() {
         assert!(p(&["enable", "--device", "1", "--device", "2"]).is_err());
         assert!(p(&["enable", "--device"]).is_err());
+    }
+
+    #[test]
+    fn status_tells_an_idle_mic_from_one_in_use() {
+        let cases = [
+            (Status::Active, Some(true), Some("yes")),
+            (Status::Active, Some(false), Some("no (idle)")),
+            (Status::Inactive, Some(false), Some("no")),
+            // A daemon from before the field cannot tell.
+            (Status::Active, None, None),
+        ];
+        for (status, in_use, label) in cases {
+            let state = DaemonState {
+                status,
+                in_use,
+                ..state(None, None)
+            };
+            assert_eq!(describe_use(&state), label, "{status:?}, {in_use:?}");
+        }
     }
 
     #[test]

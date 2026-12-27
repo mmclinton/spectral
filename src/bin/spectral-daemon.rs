@@ -426,13 +426,14 @@ fn handle_client(
                         // Lazy failure detection: the pipeline only records why it
                         // died; reads reconcile, tearing down the dead mic so no
                         // silent zombie source stays selectable.
-                        let (dead_mic, capture_detached) = {
+                        let (dead_mic, capture_detached, in_use) = {
                             let mut mic_guard = lock_or_recover(&virtual_mic);
                             match mic_guard.as_ref().and_then(VirtualMic::failure) {
-                                Some(msg) => (mic_guard.take().map(|mic| (mic, msg)), false),
+                                Some(msg) => (mic_guard.take().map(|mic| (mic, msg)), false, false),
                                 None => (
                                     None,
                                     mic_guard.as_ref().is_some_and(VirtualMic::is_detached),
+                                    mic_guard.as_ref().is_some_and(VirtualMic::is_in_use),
                                 ),
                             }
                         };
@@ -521,6 +522,7 @@ fn handle_client(
                             auto_level,
                             system_default,
                             capture_detached,
+                            in_use: Some(in_use),
                             is_recording,
                             is_playing_original,
                             is_playing_filtered,

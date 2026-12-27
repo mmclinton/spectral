@@ -149,6 +149,10 @@ pub struct DaemonState {
     /// mic as active, which it is.
     #[serde(default)]
     pub capture_detached: bool,
+    /// Whether an application has the virtual mic open. Without one the
+    /// pipeline is idle, which `status` does not show. `None` from a daemon
+    /// that predates the field.
+    pub in_use: Option<bool>,
     /// Whether a voice-test recording is running. The GUI drives its own
     /// recording display optimistically, so without this it keeps showing a
     /// capture that the daemon has already reaped — which is what an
@@ -552,6 +556,7 @@ mod tests {
         let state: DaemonState =
             serde_json::from_str(old).expect("a 0.11.0 daemon's state must still parse");
         assert_eq!(state.daemon_version, None);
+        assert_eq!(state.in_use, None);
         assert_eq!(state.protocol_version, PROTOCOL_VERSION);
     }
 
@@ -709,6 +714,7 @@ mod tests {
             auto_level: false,
             system_default: true,
             capture_detached: false,
+            in_use: Some(true),
             is_recording: false,
             is_playing_original: false,
             is_playing_filtered: true,
@@ -731,6 +737,7 @@ mod tests {
             auto_level: false,
             system_default: false,
             capture_detached: false,
+            in_use: None,
             is_recording: false,
             is_playing_original: false,
             is_playing_filtered: false,
@@ -751,6 +758,7 @@ mod tests {
             auto_level: false,
             system_default: true,
             capture_detached: false,
+            in_use: Some(false),
             is_recording: false,
             is_playing_original: false,
             is_playing_filtered: false,
@@ -784,19 +792,19 @@ mod tests {
                 status: Status::Active,
                 ..
             }) => {
-                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Active","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"system_default":true,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":true,"last_error":"pipeline died"}}"#
+                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Active","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"system_default":true,"capture_detached":false,"in_use":true,"is_recording":false,"is_playing_original":false,"is_playing_filtered":true,"last_error":"pipeline died"}}"#
             }
             DaemonResponse::State(DaemonState {
                 status: Status::Pending,
                 ..
             }) => {
-                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Pending","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"system_default":true,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
+                r#"{"State":{"protocol_version":2,"daemon_version":"1.2.3","status":"Pending","device_id":42,"device_node_name":"alsa_input.usb-Blue_Yeti-00.analog-stereo","mic_name":"Spectral-Mic","threshold":80,"rumble_filter":true,"auto_level":false,"system_default":true,"capture_detached":false,"in_use":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
             }
             DaemonResponse::State(DaemonState {
                 status: Status::Inactive,
                 ..
             }) => {
-                r#"{"State":{"protocol_version":2,"daemon_version":null,"status":"Inactive","device_id":null,"device_node_name":null,"mic_name":"Spectral-Mic","threshold":50,"rumble_filter":false,"auto_level":false,"system_default":false,"capture_detached":false,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
+                r#"{"State":{"protocol_version":2,"daemon_version":null,"status":"Inactive","device_id":null,"device_node_name":null,"mic_name":"Spectral-Mic","threshold":50,"rumble_filter":false,"auto_level":false,"system_default":false,"capture_detached":false,"in_use":null,"is_recording":false,"is_playing_original":false,"is_playing_filtered":false,"last_error":null}}"#
             }
             DaemonResponse::Error(_) => r#"{"Error":"no such device"}"#,
         }

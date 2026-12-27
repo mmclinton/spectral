@@ -414,6 +414,7 @@ pub struct NativeAudioPipeline {
     running: Arc<AtomicBool>,
     failure: Arc<Mutex<Option<String>>>,
     detached: Arc<AtomicBool>,
+    in_use: Arc<AtomicBool>,
     /// Wakes the loop so it re-reads `running`; the message itself carries
     /// nothing. The crate's channel is its cross-thread wake — a loop event
     /// source borrows the loop and cannot leave the thread.
@@ -421,13 +422,14 @@ pub struct NativeAudioPipeline {
     pipeline_thread: Option<JoinHandle<()>>,
 }
 
-/// The three signals shared between [`NativeAudioPipeline`] and its thread
-/// body: the stop flag, the fatal failure slot, and whether the mic is up
-/// with no capture attached.
+/// The signals shared between [`NativeAudioPipeline`] and its thread body:
+/// the stop flag, the fatal failure slot, whether the mic is up with no
+/// capture attached, and whether anything has it open.
 struct PipelineHandles {
     running: Arc<AtomicBool>,
     failure: Arc<Mutex<Option<String>>>,
     detached: Arc<AtomicBool>,
+    in_use: Arc<AtomicBool>,
 }
 
 /// Why a granted format cannot be decoded, or `None` if it can.
@@ -480,10 +482,12 @@ impl NativeAudioPipeline {
         let running = Arc::new(AtomicBool::new(true));
         let failure = Arc::new(Mutex::new(None));
         let detached = Arc::new(AtomicBool::new(false));
+        let in_use = Arc::new(AtomicBool::new(false));
         let handles = PipelineHandles {
             running: running.clone(),
             failure: failure.clone(),
             detached: detached.clone(),
+            in_use: in_use.clone(),
         };
         let source_node = source_node.to_string();
         let virtual_name = virtual_name.to_string();
@@ -512,6 +516,7 @@ impl NativeAudioPipeline {
                 running,
                 failure,
                 detached,
+                in_use,
                 wake,
                 pipeline_thread: Some(pipeline_thread),
             }),
@@ -584,6 +589,11 @@ impl NativeAudioPipeline {
     /// up, silent, while it waits for its device to return.
     pub fn is_detached(&self) -> bool {
         self.detached.load(Ordering::SeqCst)
+    }
+
+    /// Whether an application has the mic open.
+    pub fn is_in_use(&self) -> bool {
+        self.in_use.load(Ordering::SeqCst)
     }
 }
 
@@ -815,6 +825,7 @@ fn run_pipeline(
         running,
         failure,
         detached,
+        in_use,
     } = handles;
 
     pipewire::init();
@@ -897,15 +908,19 @@ fn run_pipeline(
     let feed_failure = failure.clone();
     let feed_param_failure = failure.clone();
     let feed_ready = ready.clone();
+    let feed_in_use = in_use.clone();
     let feed_param_format = format_state.clone();
     let feed_format_state = format_state.clone();
     let _feed_listener = feed_stream
         .add_local_listener_with_user_data(feed_data)
+        // The link group stops the feed whenever nothing reads the mic, so it
+        // streams only while something does.
         .state_changed(move |stream, _data, _old, new| match new {
             StreamState::Error(msg) => {
                 record_failure(&feed_failure, format!("feed stream error: {msg}"));
             }
             StreamState::Paused => {
+                feed_in_use.store(false, Ordering::SeqCst);
                 // Buffers already handed to PipeWire are out of reach of
                 // `drop_history`, and would play first on the next wake.
                 if let Err(e) = stream.flush(false) {
@@ -913,7 +928,10 @@ fn run_pipeline(
                 }
                 feed_ready.feed.set(true);
             }
-            StreamState::Streaming => feed_ready.feed.set(true),
+            StreamState::Streaming => {
+                feed_in_use.store(true, Ordering::SeqCst);
+                feed_ready.feed.set(true);
+            }
             _ => {}
         })
         // The output side needs the same guarantee as the input side:
