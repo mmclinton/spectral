@@ -51,9 +51,8 @@ SHA256=258f16de26cfeb539daebf0ecc374dd90cf5eea9afe3163dafc40cd551315dbc
 # Every weight and style the .slint files ask for. A request Slint cannot
 # satisfy exactly is answered with the nearest face in the family and never
 # with a synthesized one, so a face missing here is not a fallback but a
-# silently wrong render: 500 arrives as Regular, 600 as Bold, and an italic
-# link loses its weight entirely because style is matched before weight.
-FACES=(Regular Bold Italic BoldItalic Medium SemiBold)
+# silently wrong render: without Medium, 500 arrives as Regular.
+FACES=(Regular Medium SemiBold)
 
 # Basic Latin and Latin-1, Latin Extended-A, General Punctuation, Arrows,
 # Mathematical Operators, the diameter sign, Geometric Shapes.
