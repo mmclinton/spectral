@@ -384,8 +384,8 @@ export component AppSlider {
 
 // The slider's value as a field to type in. Every valid edit applies, like
 // the slider. Emptying the field on the way to a new number does not count
-// as one, although deleting "50" passes through "5": left empty, it goes
-// back to the value it had.
+// as one, although deleting "50" passes through "5": while the field is
+// empty, the value is the one from before.
 export component NumberField inherits Rectangle {
     in property <string> label;
     in property <int> maximum: 100;
@@ -407,10 +407,8 @@ export component NumberField inherits Rectangle {
     }
 
     function finish() {
-        if (input.text == "") {
-            root.set_value(root.value_before);
-        }
         root.show_value();
+        root.value_before = root.value;
     }
 
     forward-focus: input;
@@ -451,6 +449,9 @@ export component NumberField inherits Rectangle {
 
         edited => {
             if (self.text == "") {
+                // Right away: a click elsewhere uses the value before this
+                // field hears that it lost the focus.
+                root.set_value(root.value_before);
                 return;
             }
             if (self.text.to-float() > root.maximum) {

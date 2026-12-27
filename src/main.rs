@@ -2016,6 +2016,51 @@ mod tests {
             assert_eq!(jumps.count(), 1, "{text_widths:?}");
         }
 
+        #[test]
+        fn a_threshold_that_was_deleted_is_never_used() {
+            let (ui, window) = open();
+            ui.set_input_devices(device_list_model(&[device(10, "A")]));
+            ui.set_selected_input_index(0);
+            let used = Rc::new(Cell::new(None));
+            ui.on_enable_clicked({
+                let used = used.clone();
+                let ui_weak = ui.as_weak();
+                move || used.set(Some(ui_weak.unwrap().get_slider_value()))
+            });
+            let delete = || {
+                offscreen::draw(&window);
+                offscreen::click(&window, 870.0, 146.0);
+                offscreen::draw(&window);
+                offscreen::press(&window, Key::End);
+                for _ in 0..2 {
+                    offscreen::press(&window, Key::Backspace);
+                }
+            };
+
+            // The click acts before the field hears that it lost its focus.
+            delete();
+            offscreen::click(&window, POWER.0, POWER.1);
+            assert_eq!(used.get(), Some(50));
+
+            // The field is gone while the help is open.
+            delete();
+            ui.set_show_help(true);
+            offscreen::draw(&window);
+            ui.set_show_help(false);
+            offscreen::draw(&window);
+            assert_eq!(ui.get_slider_value(), 50);
+
+            // Enter settles on a number, and deleting returns to that one.
+            delete();
+            offscreen::press(&window, '3');
+            offscreen::press(&window, '0');
+            offscreen::press(&window, Key::Return);
+            for _ in 0..2 {
+                offscreen::press(&window, Key::Backspace);
+            }
+            assert_eq!(ui.get_slider_value(), 30);
+        }
+
         /// Slint copies out of a text field only, and the one in the help is
         /// there for nothing else and cannot be seen.
         #[test]
