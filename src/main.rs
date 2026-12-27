@@ -1983,6 +1983,39 @@ mod tests {
             assert!(offscreen::has_something_to_draw(&window), "news does draw");
         }
 
+        /// Text can only change size by whole pixels, and doing so in more
+        /// than one step, or taking the boxes along, makes a resize jerk.
+        #[test]
+        fn the_window_grows_evenly_and_its_text_changes_size_once() {
+            let (_ui, window) = open();
+            let mut lines = Vec::new();
+            let mut text_widths = Vec::new();
+            for width in (900..=1060).step_by(2) {
+                window.set_size(slint::PhysicalSize::new(width, width * 760 / 920));
+                let frame = offscreen::draw(&window);
+                let red = |x: u32, y: u32| frame[(y * width + x) as usize].red;
+
+                // Left of the content, only the lines between the bands show.
+                let mut found = (0..400).filter(|&y| red(4, y) == 0x37);
+                lines.push([found.next().unwrap(), found.next().unwrap()]);
+
+                // "Virtual Mic is", above the large state.
+                let inked = |&x: &u32| (18..40).any(|y| red(x, y) > 0x60);
+                let left = (0..200).find(inked).unwrap();
+                let right = (0..200).rev().find(inked).unwrap();
+                text_widths.push(right - left);
+            }
+
+            for pair in lines.windows(2) {
+                for (before, after) in pair[0].iter().zip(pair[1]) {
+                    assert!(before.abs_diff(after) <= 2, "{before} to {after}");
+                }
+            }
+            assert!(lines[lines.len() - 1][1] > lines[0][1] + 20, "it grows");
+            let jumps = text_widths.windows(2).filter(|w| w[0].abs_diff(w[1]) > 3);
+            assert_eq!(jumps.count(), 1, "{text_widths:?}");
+        }
+
         /// Slint copies out of a text field only, and the one in the help is
         /// there for nothing else and cannot be seen.
         #[test]
@@ -2203,7 +2236,7 @@ mod tests {
             ui.show().unwrap();
 
             // The app's button labels with the size and the button height
-            // they come in, at each step the interface grows in. All of them
+            // they come in, along the way the interface grows. All of them
             // stay between the baseline and the cap line: a word with a
             // descender legitimately carries ink below the baseline, which
             // pulls its centroid down without looking off-center.
@@ -2213,10 +2246,12 @@ mod tests {
                 ("Record", 14.0, 44.0),
                 ("Turn on", 14.0, 44.0),
             ] {
-                for scale in [1.0_f32, 1.0625, 1.125] {
+                for (scale, text_scale) in
+                    [(1.0_f32, 1.0_f32), (1.06, 1.0), (1.12, 1.0), (1.125, 1.125)]
+                {
                     ui.set_body(label.into());
-                    ui.set_size((size * scale).round());
-                    ui.set_height_under_test(height * scale);
+                    ui.set_size((size * text_scale).round());
+                    ui.set_height_under_test((height * scale).round());
                     let offset = ink_above_center(&ui, &offscreen::draw(&window));
                     // Whole pixels can cost it half of one.
                     assert!(

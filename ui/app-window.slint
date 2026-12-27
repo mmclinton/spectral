@@ -119,19 +119,23 @@ export component MainWindow inherits Window {
         }
     }
 
-    // In sixteenths, each of which makes all text up to 18px one whole pixel
-    // larger. Finer steps would hardly show, and a resize would measure and
-    // lay out all of the text again for every pixel dragged.
+    // The boxes grow evenly with the window. The text switches to its larger
+    // size at the end of that, where the boxes have the room for it, so that
+    // nothing else moves when it does.
     //
     // Goes through a change handler because a binding would be a loop: the
     // window's own size depends on the scale as far as the compiler knows.
-    property <float> wanted_scale: Math.clamp(
-        Math.floor(16 * Math.min(root.width / 920px, root.height / 760px)) / 16, 1, 1.125);
+    property <float> largest_scale: 1.125;
+    property <float> wanted_scale: Math.clamp(Math.min(root.width / 920px, root.height / 760px), 1, root.largest_scale);
     changed wanted_scale => {
-        Theme.scale = root.wanted_scale;
+        root.apply_scale();
     }
     init => {
+        root.apply_scale();
+    }
+    function apply_scale() {
         Theme.scale = root.wanted_scale;
+        Theme.text_scale = root.wanted_scale == root.largest_scale ? root.largest_scale : 1;
     }
 
     out property <string> shown_error: root.error_text == root.dismissed_error ? "" : root.error_text;

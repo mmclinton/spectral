@@ -7,9 +7,14 @@ export global Theme {
     // through `u` instead. Borders, dividers and scrollbars stay in plain
     // pixels.
     in-out property <float> scale: 1;
+    // The renderer draws letters in whole pixel sizes only, so text cannot
+    // follow `scale` smoothly. It changes size once instead.
+    in-out property <float> text_scale: 1;
 
-    pure public function u(units: float) -> length {
-        return units * self.scale * 1px;
+    // Rounded, because the renderer draws a circle between two pixel sizes
+    // with flat sides. Half a unit is `u(1) / 2`.
+    pure public function u(units: int) -> length {
+        return Math.round(units * self.scale) * 1px;
     }
 
     out property <color> bg: #151515;
@@ -36,11 +41,12 @@ export global Theme {
     // glyphs unhinted into a grayscale alpha map, which loses stem
     // definition fastest below ~12px. It also truncates a requested size to
     // whole physical pixels, so the scaled sizes are rounded here first.
-    out property <length> font_small: Math.round(12 * self.scale) * 1px;
-    out property <length> font_body: Math.round(13 * self.scale) * 1px;
-    out property <length> font_label: Math.round(14 * self.scale) * 1px;
-    out property <length> font_heading: Math.round(16 * self.scale) * 1px;
-    out property <length> font_number: Math.round(18 * self.scale) * 1px;
+    out property <length> font_small: Math.round(12 * self.text_scale) * 1px;
+    out property <length> font_body: Math.round(13 * self.text_scale) * 1px;
+    out property <length> font_label: Math.round(14 * self.text_scale) * 1px;
+    out property <length> font_heading: Math.round(16 * self.text_scale) * 1px;
+    out property <length> font_number: Math.round(18 * self.text_scale) * 1px;
+    // Large enough that a pixel more does not show as a jump.
     out property <length> font_state_long: Math.round(28 * self.scale) * 1px;
     out property <length> font_state: Math.round(52 * self.scale) * 1px;
 

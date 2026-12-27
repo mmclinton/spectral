@@ -97,53 +97,61 @@ component FileRow inherits Rectangle {
     }
 }
 
-// One recording becoming two files. Every stroke is 3 wide; the branches
-// end at the middles of the two rows beside it.
+// One recording becoming two files. The branches end at the middles of the
+// two rows beside it.
 component Fork inherits Rectangle {
     in property <color> stem;
     in property <color> upper;
     in property <color> lower;
 
+    private property <length> stroke: Theme.u(3);
+    private property <length> bar_x: Theme.u(26);
+    private property <length> bar_end: root.bar_x + root.stroke;
+    private property <length> upper_y: (Theme.u(32) - root.stroke) / 2;
+    private property <length> lower_y: Theme.u(36) + root.upper_y;
+    private property <length> stem_y: (root.upper_y + root.lower_y) / 2;
+    private property <length> middle: root.stem_y + root.stroke / 2;
+
     height: Theme.u(68);
 
     Rectangle {
-        x: Theme.u(26);
-        y: Theme.u(14.5);
-        width: Theme.u(3);
-        height: Theme.u(19.5);
+        x: root.bar_x;
+        y: root.upper_y;
+        width: root.stroke;
+        height: root.middle - self.y;
         background: root.upper;
     }
 
     Rectangle {
-        x: Theme.u(26);
-        y: Theme.u(34);
-        width: Theme.u(3);
-        height: Theme.u(19.5);
+        x: root.bar_x;
+        y: root.middle;
+        width: root.stroke;
+        height: root.lower_y + root.stroke - self.y;
         background: root.lower;
     }
 
     Rectangle {
-        x: Theme.u(26);
-        y: Theme.u(14.5);
+        x: root.bar_x;
+        y: root.upper_y;
         width: parent.width - Theme.u(32);
-        height: Theme.u(3);
+        height: root.stroke;
         background: root.upper;
     }
 
     Rectangle {
-        x: Theme.u(26);
-        y: Theme.u(50.5);
+        x: root.bar_x;
+        y: root.lower_y;
         width: parent.width - Theme.u(32);
-        height: Theme.u(3);
+        height: root.stroke;
         background: root.lower;
     }
 
     // Last, so that it covers the joint.
     Rectangle {
         x: Theme.u(6);
-        y: Theme.u(32.5);
-        width: Theme.u(23);
-        height: Theme.u(3);
+        y: root.stem_y;
+        width: root.bar_end - self.x;
+        height: root.stroke;
         background: root.stem;
     }
 }

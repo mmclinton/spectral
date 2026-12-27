@@ -12,7 +12,7 @@ component PathDot inherits Rectangle {
     width: Theme.u(16);
     height: Theme.u(16);
     border-radius: self.width / 2;
-    border-width: root.solid ? 0px : Theme.u(2.5);
+    border-width: root.solid ? 0px : Theme.u(5) / 2;
     border-color: root.ink;
     background: root.solid ? root.ink : Theme.panel;
 }
@@ -91,7 +91,7 @@ export component StatusHeader inherits Rectangle {
     }
 
     if !root.reconnecting: Rectangle {
-        x: root.path_x + Theme.u(6.5);
+        x: root.path_x + Theme.u(13) / 2;
         y: root.top_y + Theme.u(24);
         width: Theme.u(3);
         height: Theme.u(24);
@@ -99,16 +99,16 @@ export component StatusHeader inherits Rectangle {
     }
 
     if root.reconnecting: Rectangle {
-        x: root.path_x + Theme.u(6.5);
+        x: root.path_x + Theme.u(13) / 2;
         y: root.top_y + Theme.u(24);
         width: Theme.u(3);
         height: Theme.u(24);
 
         for i in 3: Rectangle {
             x: 0px;
-            y: i * Theme.u(16 / 3 + 4);
+            y: i * Theme.u(28) / 3;
             width: parent.width;
-            height: Theme.u(16 / 3);
+            height: Theme.u(16) / 3;
             background: Theme.reconnecting;
         }
     }
