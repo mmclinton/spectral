@@ -23,8 +23,9 @@ export component MainWindow inherits Window {
     title: "Spectral";
     default-font-family: "Ioskeley Mono NL";
     // The preferred size is the launch size; the minimums only floor manual
-    // resizing. Every setting fits at the minimum, which settings-column.slint
-    // counts on: raise it there before lowering it here.
+    // resizing. Every setting has to fit at the minimum. settings-column.slint
+    // takes missing height out of its rows, without a floor, so check them
+    // before lowering it.
     min-width: 720px;
     min-height: 680px;
     preferred-width: 920px;
@@ -96,7 +97,7 @@ export component MainWindow inherits Window {
     callback poll_daemon_state();
     callback diagnostics_requested();
     callback dismiss_error();
-    // Whether the list has the error. Slint cannot search one.
+    // Whether the list has the error. Slint's own any() is experimental.
     pure callback is_dismissed([string], string) -> bool;
 
     // Always-on daemon reconcile: 1s heartbeat, 250ms while playback

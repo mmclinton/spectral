@@ -21,8 +21,9 @@ const ISSUE_URL: &str = "https://github.com/mmclinton/spectral/issues";
 /// reading, so a stale snapshot goes out under a "last known" label rather
 /// than being withheld.
 ///
-/// `window_error` is what the window reports, empty for nothing. Its own
-/// failures, such as a daemon it cannot reach, are in no daemon snapshot.
+/// `window_error` is the window's last error, which the user may have
+/// dismissed, and empty for none. The window's own failures, such as a daemon
+/// it cannot reach, are in no daemon snapshot.
 ///
 /// `log_path` and `config_path` are `None` when the runtime dir and the
 /// config base respectively could not be resolved, which is itself the most

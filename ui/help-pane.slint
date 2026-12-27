@@ -113,7 +113,8 @@ export component HelpPane inherits HelpFrame {
     private property <length> links_y: Theme.u(8) + topics_layout.preferred-height + Theme.u(20) + 1px + Theme.u(14);
     private property <bool> copied: false;
 
-    // Read left to right, then down.
+    // Read left to right, then down. Keep the number even: with two columns,
+    // the last topic of an odd list would not show.
     private property <[HelpTopic]> topics: [
         {
             title: "Voice Threshold",

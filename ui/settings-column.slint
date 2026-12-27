@@ -30,9 +30,9 @@ export component SettingsColumn inherits Rectangle {
 
     // Every setting fits at the window's minimum height, without scrolling.
     // `roomy` is the height that holds everything at full size. Below it the
-    // "Voice Processing" heading goes, which puts the rows back at full size
-    // until the last few dozen pixels, and those come out of the rows. Height
-    // to spare widens the gaps around the first row, up to a point.
+    // "Voice Processing" heading goes, which leaves the rows at full size
+    // except near the minimum, where the missing height comes out of them.
+    // Height to spare widens the gaps around the first row, up to a point.
     private property <length> roomy: Theme.u(356);
     private property <bool> has_heading: self.height > root.roomy - 1px;
     private property <length> spare: root.has_heading

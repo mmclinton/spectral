@@ -108,7 +108,8 @@ export component SourcePanel inherits Rectangle {
     changed refreshes => {
         root.blinks = true;
         root.says_refreshed = true;
-        // For a click during the last confirmation. Does nothing otherwise.
+        // For a click during the last confirmation, when `running` does not
+        // change and so would not start the timers over.
         blink.restart();
         confirmation.restart();
     }

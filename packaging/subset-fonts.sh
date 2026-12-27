@@ -10,8 +10,8 @@
 #
 # The unhinted upstream files are the source: Slint's renderer does not
 # execute TrueType hinting, so the instructions would be dead weight. Every
-# layout feature is stripped as well, and NL is the family without
-# ligatures, so the glyphs are the ones upstream means to be used that way.
+# layout feature is stripped as well, which costs nothing in NL, the family
+# without ligatures.
 #
 # Rerun after bumping VERSION below, then commit ui/fonts/ and update the
 # Ioskeley Mono entry in THIRD-PARTY.md.
