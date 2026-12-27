@@ -170,7 +170,7 @@ export component SourcePanel inherits Rectangle {
         x: parent.width - self.width;
         y: Theme.u(17);
         // Holds either label, so nothing moves when they swap.
-        width: Math.max(self.label_width, longest_label.preferred-width) + Theme.u(26);
+        width: Theme.u(96);
         height: Theme.u(32);
         text: root.says_refreshed ? "Refreshed" : "Refresh";
         font_weight: 500;
@@ -180,12 +180,6 @@ export component SourcePanel inherits Rectangle {
         clicked => {
             root.refresh_clicked();
         }
-    }
-
-    longest_label := TextLine {
-        visible: false;
-        text: "Refreshed";
-        font-weight: 500;
     }
 
     Rectangle {

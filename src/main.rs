@@ -2066,8 +2066,11 @@ mod tests {
         /// than one step, or taking the boxes along, makes a resize jerk.
         #[test]
         fn the_window_grows_evenly_and_its_text_changes_size_once() {
-            let (_ui, window) = open();
-            let mut lines = Vec::new();
+            let (ui, window) = open();
+            let devices = [device(10, "A"), device(20, "B"), device(30, "C")];
+            ui.set_input_devices(device_list_model(&devices));
+            ui.set_selected_input_index(2);
+            let mut edges = Vec::new();
             let mut text_widths = Vec::new();
             for width in (900..=1060).step_by(2) {
                 window.set_size(slint::PhysicalSize::new(width, width * 760 / 920));
@@ -2075,8 +2078,18 @@ mod tests {
                 let red = |x: u32, y: u32| frame[(y * width + x) as usize].red;
 
                 // Left of the content, only the lines between the bands show.
-                let mut found = (0..400).filter(|&y| red(4, y) == 0x37);
-                lines.push([found.next().unwrap(), found.next().unwrap()]);
+                let mut lines = (0..400).filter(|&y| red(4, y) == 0x37);
+                let header = lines.next().unwrap();
+                let threshold = lines.next().unwrap();
+                // Two that hold text: the third microphone, which is filled,
+                // and the left border of Refresh.
+                let row = (threshold..600)
+                    .find(|&y| (y..y + 9).all(|y| red(300, y) == 0x37))
+                    .unwrap();
+                let refresh = (200..500)
+                    .find(|&x| (28..38).all(|y| red(x, threshold + y) == 0x37))
+                    .unwrap();
+                edges.push([header, threshold, row, refresh]);
 
                 // "Virtual Mic is", above the large state.
                 let inked = |&x: &u32| (18..40).any(|y| red(x, y) > 0x60);
@@ -2085,12 +2098,14 @@ mod tests {
                 text_widths.push(right - left);
             }
 
-            for pair in lines.windows(2) {
+            for pair in edges.windows(2) {
                 for (before, after) in pair[0].iter().zip(pair[1]) {
-                    assert!(before.abs_diff(after) <= 2, "{before} to {after}");
+                    // Every length rounds for itself, so a few can grow at
+                    // the same moment.
+                    assert!(before.abs_diff(after) <= 4, "{pair:?}");
                 }
             }
-            assert!(lines[lines.len() - 1][1] > lines[0][1] + 20, "it grows");
+            assert!(edges[edges.len() - 1][1] > edges[0][1] + 20, "it grows");
             let jumps = text_widths.windows(2).filter(|w| w[0].abs_diff(w[1]) > 3);
             assert_eq!(jumps.count(), 1, "{text_widths:?}");
         }

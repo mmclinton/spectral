@@ -125,8 +125,9 @@ export component MainWindow inherits Window {
     }
 
     // The boxes grow evenly with the window. The text switches to its larger
-    // size at the end of that, where the boxes have the room for it, so that
-    // nothing else moves when it does.
+    // size at the end of that, where they have the room for it. Their own
+    // size never comes from the text's, so only the letters change then, and
+    // where long text wraps.
     //
     // Goes through a change handler because a binding would be a loop: the
     // window's own size depends on the scale as far as the compiler knows.
@@ -162,8 +163,9 @@ export component MainWindow inherits Window {
     property <length> margin: Theme.u(28);
     property <length> column_width: (root.width - 2 * root.margin - Theme.u(20)) / 2;
     property <length> column_x: root.margin + root.column_width + Theme.u(20);
-    // The settings take the height the fixed bands leave.
-    property <length> settings_y: header.height + Theme.u(113);
+    // The settings take the height the fixed bands leave. Rounded as a whole:
+    // two bands of the same height would grow at the same moment.
+    property <length> settings_y: Theme.u(226);
     property <length> settings_height: footer.y - Theme.u(89) - root.settings_y;
 
     public function close_help() {
@@ -203,7 +205,7 @@ export component MainWindow inherits Window {
         x: 0px;
         y: header.height;
         width: parent.width;
-        height: Theme.u(113);
+        height: root.settings_y - self.y;
         value <=> root.slider_value;
         was: root.mic_enabled ? root.was_threshold : "";
         threshold_changed(value) => {

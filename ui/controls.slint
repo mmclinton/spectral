@@ -94,7 +94,9 @@ export component AppButton inherits Rectangle {
     in property <int> font_weight: 600;
     in property <bool> has_dot: false;
     in property <color> dot_color: Theme.alert;
-    out property <length> label_width: label.preferred-width;
+    // The room for a label in `font_body`, whose letters are all 7.8 wide.
+    // Not measured, or the button would jump when the text changes size.
+    out property <length> label_width: Theme.u(Math.round(root.text.character-count * 7.8));
 
     callback clicked();
     callback tabbed_to();

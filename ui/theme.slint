@@ -51,8 +51,10 @@ export global Theme {
     out property <length> font_state: Math.round(52 * self.scale) * 1px;
 
     // Ioskeley Mono's natural line is 1.25 times its size, and
-    // line-height-factor is relative to that rather than to the size.
+    // line-height-factor is relative to that rather than to the size. The
+    // line follows `scale` like a box, so that what holds the text does not
+    // jump along when the text changes size.
     pure public function line_height(line: float, size: float) -> float {
-        return line / (size * 1.25);
+        return line * self.scale / (Math.round(size * self.text_scale) * 1.25);
     }
 }
