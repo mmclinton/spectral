@@ -2475,7 +2475,8 @@ mod tests {
         }
     }
 
-    /// That the circle in a switch sits in the middle of its track.
+    /// That the circle in a switch, in the microphone list and on the slider
+    /// sits in the middle of what surrounds it.
     ///
     /// Each length is rounded to whole pixels on its own as the interface
     /// grows, so a circle and its surround can end up an odd number of
@@ -2488,7 +2489,8 @@ mod tests {
         use std::ops::Range;
 
         slint::slint! {
-            import { SwitchRow } from "../ui/controls.slint";
+            import { AppSlider, SwitchRow } from "../ui/controls.slint";
+            import { SourcePanel } from "../ui/source-panel.slint";
             import { Theme } from "../ui/theme.slint";
             import "../ui/fonts/IoskeleyMonoNL-Regular.ttf";
             import "../ui/fonts/IoskeleyMonoNL-Medium.ttf";
@@ -2523,6 +2525,23 @@ mod tests {
                     height: Theme.u(58);
                     label: "Off";
                 }
+
+                AppSlider {
+                    x: root.left;
+                    y: 160px;
+                    width: 300px;
+                    height: Theme.u(28);
+                    value: 50;
+                }
+
+                SourcePanel {
+                    x: root.left;
+                    y: 200px;
+                    width: 300px;
+                    height: 200px;
+                    devices: [{ name: "Desk" }];
+                    current_index: 0;
+                }
             }
         }
 
@@ -2534,6 +2553,17 @@ mod tests {
             right: usize,
             above: usize,
             below: usize,
+        }
+
+        impl Gaps {
+            fn even(gap: usize) -> Self {
+                Self {
+                    left: gap,
+                    right: gap,
+                    above: gap,
+                    below: gap,
+                }
+            }
         }
 
         /// The clear pixels on each side of the circle inside `columns` and
@@ -2597,9 +2627,12 @@ mod tests {
             }
         }
 
+        const TEXT: u8 = 0xE1;
         const TEXT_MUTED: u8 = 0xAF;
         const ON_FILL: u8 = 0x15;
+        const BG: u8 = 0x15;
         const RAISED: u8 = 0x20;
+        const LINE: u8 = 0x37;
         const LINE_STRONG: u8 = 0x72;
         const PANEL: u8 = 0x17;
 
@@ -2614,6 +2647,34 @@ mod tests {
                     "on and off differ at {setup}"
                 );
                 assert_eq!([on.above, on.below], [on.right; 2], "off center at {setup}");
+            });
+        }
+
+        #[test]
+        fn the_dot_of_the_selected_microphone_is_centered_in_its_ring() {
+            at_every_scale(|frame, setup| {
+                let dot = gaps(frame, 22..60, 262..310, [TEXT, LINE, TEXT]);
+                assert_eq!(dot, Gaps::even(dot.left), "at {setup}");
+            });
+        }
+
+        #[test]
+        fn the_slider_handle_is_centered_in_the_gap_around_it() {
+            at_every_scale(|frame, setup| {
+                let handle = gaps(frame, 100..240, 160..192, [TEXT, BG, LINE]);
+                assert_eq!(handle, Gaps::even(handle.left), "at {setup}");
+
+                // Beside the handle, the line is all there is.
+                let middle = |x: usize, color: u8| {
+                    let mut rows = (150..200).filter(|y| frame[y * SIZE + x].red == color);
+                    let first = rows.next().expect("nothing drawn");
+                    first + rows.next_back().unwrap_or(first)
+                };
+                assert_eq!(
+                    middle(170, TEXT),
+                    middle(300, LINE),
+                    "beside the line at {setup}"
+                );
             });
         }
     }

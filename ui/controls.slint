@@ -286,7 +286,9 @@ export component AppSlider {
 
     callback changed(int);
 
-    private property <length> ring: Theme.u(28);
+    // Built outward from the line, so that the handle and the line have the
+    // same middle at every scale.
+    private property <length> ring: Theme.u(4) + 2 * Theme.u(12);
     private property <length> travel: root.width - root.ring;
     private property <bool> by_keyboard: false;
     private property <float> fraction: root.maximum > root.minimum
@@ -369,10 +371,10 @@ export component AppSlider {
             background: Theme.bg;
 
             Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: Theme.u(20);
-                height: Theme.u(20);
+                x: Theme.u(4);
+                y: Theme.u(4);
+                width: parent.width - 2 * self.x;
+                height: parent.height - 2 * self.y;
                 border-radius: self.width / 2;
                 background: Theme.text;
                 border-width: focus_scope.has-focus && root.by_keyboard ? 2px : 0px;
