@@ -286,8 +286,6 @@ fn handle_enable(
     let rumble_filter =
         rumble_filter.unwrap_or_else(|| state.rumble_filter.load(Ordering::Relaxed));
     let auto_level = auto_level.unwrap_or_else(|| state.auto_level.load(Ordering::Relaxed));
-    let was_system_default = state.system_default.load(Ordering::Relaxed);
-    let system_default = system_default.unwrap_or(was_system_default);
     let remembered = lock_or_recover(&state.device_node_name).clone();
     let (device_id, device_node_name, channels) = match plan_device_lookup(
         device_node_name,
@@ -323,12 +321,37 @@ fn handle_enable(
     state.threshold_val.store(threshold, Ordering::Relaxed);
     state.rumble_filter.store(rumble_filter, Ordering::Relaxed);
     state.auto_level.store(auto_level, Ordering::Relaxed);
-    state
-        .system_default
-        .store(system_default, Ordering::Relaxed);
     *lock_or_recover(&state.mic_name) = mic_name.clone();
     *lock_or_recover(&state.selected_device_id) = Some(device_id);
     *lock_or_recover(&state.device_node_name) = Some(device_node_name.clone());
+
+    let mut mic_guard = lock_or_recover(virtual_mic);
+    if let Some(mic) = mic_guard.take() {
+        mic.stop();
+    }
+
+    // Read under the mic's lock, so that of two clients enabling at once the
+    // second acts on what the first left behind.
+    let was_system_default = state.system_default.load(Ordering::Relaxed);
+    let mut system_default = system_default.unwrap_or(was_system_default);
+    // Only on the switch from on to off: with the setting off, a default the
+    // user chose in their sound settings is theirs, this mic included.
+    // Between the two mics, because the input to go back to is the one the
+    // session manager picks while neither exists.
+    if was_system_default
+        && !system_default
+        && let Err(e) = hand_back_default_source(&previous_mic_name, &device_node_name)
+    {
+        eprintln!(
+            "[daemon] warning: failed to hand the default input back, leaving system default on: {e}"
+        );
+        // Recorded as off, the mic would keep the default and switching it
+        // off again would do nothing.
+        system_default = true;
+    }
+    state
+        .system_default
+        .store(system_default, Ordering::Relaxed);
 
     if let Err(e) = save_state(&PersistedState {
         device_id: Some(device_id),
@@ -340,22 +363,6 @@ fn handle_enable(
         system_default,
     }) {
         eprintln!("[daemon] failed to persist settings: {e}");
-    }
-
-    let mut mic_guard = lock_or_recover(virtual_mic);
-    if let Some(mic) = mic_guard.take() {
-        mic.stop();
-    }
-
-    // Only on the switch from on to off: with the setting off, a default the
-    // user chose in their sound settings is theirs, this mic included.
-    // Between the two mics, because the input to go back to is the one the
-    // session manager picks while neither exists.
-    if was_system_default
-        && !system_default
-        && let Err(e) = hand_back_default_source(&previous_mic_name, &device_node_name)
-    {
-        eprintln!("[daemon] warning: failed to hand the default input back: {e}");
     }
 
     match VirtualMic::create(state.clone(), &device_node_name, &mic_name, channels) {
