@@ -26,6 +26,8 @@ export component StatusHeader inherits Rectangle {
     // Empty when no microphone is selected.
     in property <string> input_name;
     in property <string> mic_name;
+    // Whether the settings are fit to turn the mic on with.
+    in property <bool> can_enable;
 
     callback enable_clicked();
     callback disable_clicked();
@@ -209,7 +211,7 @@ export component StatusHeader inherits Rectangle {
         fill: root.mic_enabled ? Theme.panel : Theme.on;
         disabled_fill: root.mic_enabled ? Theme.panel : Theme.raised;
         // Turning off tears the mic down under a recording in progress.
-        enabled: root.mic_enabled ? !root.is_recording : root.has_input && root.mic_name != "";
+        enabled: root.mic_enabled ? !root.is_recording : root.can_enable;
         clicked => {
             if (root.mic_enabled) {
                 root.disable_clicked();

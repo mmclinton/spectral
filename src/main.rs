@@ -12,7 +12,10 @@ use spectral_lib::platform::ipc::{
     DaemonClient, DaemonCommand, DaemonResponse, DaemonState, daemon_log_path,
 };
 use spectral_lib::platform::persistence;
-use spectral_lib::state::{AudioDevice, MIC_NAME_MAX_LEN, Status, is_valid_mic_name};
+use spectral_lib::state::{
+    AudioDevice, MIC_NAME_MAX_LEN, Status, has_valid_mic_name_characters, is_valid_mic_name,
+    mic_name_rule,
+};
 
 use slint::Model;
 use slint::ModelRc;
@@ -33,13 +36,6 @@ mod generated_ui {
     slint::include_modules!();
 }
 use generated_ui::*;
-
-/// [`is_valid_mic_name`] plus one relaxation: the field must be clearable
-/// mid-edit, so empty input passes here. Enabling on an empty name is
-/// refused by `on_enable_clicked`, which never sends it to the daemon.
-fn is_valid_mic_name_input(text: &str) -> bool {
-    text.is_empty() || is_valid_mic_name(text)
-}
 
 fn filter_devices(devices: &[AudioDevice], mic_name: &str) -> Vec<AudioDevice> {
     devices
@@ -316,6 +312,13 @@ impl AppliedSettings {
     }
 }
 
+/// Let the window judge a name as it is typed, by the rule the daemon will
+/// hold it to.
+fn teach_mic_name_rule(ui: &MainWindow) {
+    ui.set_mic_name_max(MIC_NAME_MAX_LEN as i32);
+    ui.on_has_bad_characters(|name| !has_valid_mic_name_characters(&name));
+}
+
 /// Snapshot of the staged control values, read from the UI properties, which
 /// Slint updates before the change callbacks fire.
 struct StagedSettings {
@@ -371,7 +374,6 @@ fn follow_daemon(
     ui: &MainWindow,
     devices: &[AudioDevice],
     applied: &AppliedSettings,
-    last_valid_mic_name: &std::cell::RefCell<String>,
     state: &DaemonState,
 ) {
     let staged = StagedSettings::read_from(ui);
@@ -387,11 +389,8 @@ fn follow_daemon(
         .borrow_mut()
         .clone_from(&state.device_node_name);
 
-    // A rejected keystroke is in the field until its revert runs, but it
-    // never equals the applied name, so it is not taken for a valid one.
     if staged.mic_name.as_str() == applied.mic_name.borrow().as_str() {
         ui.set_mic_name_text(state.mic_name.as_str().into());
-        last_valid_mic_name.borrow_mut().clone_from(&state.mic_name);
     }
     applied.mic_name.borrow_mut().clone_from(&state.mic_name);
 
@@ -605,14 +604,12 @@ fn run_app() -> Result<(), Box<dyn Error>> {
 
     ui.set_input_devices(device_list_model(&filtered_devices.borrow()));
 
-    ui.set_mic_name_max(MIC_NAME_MAX_LEN as i32);
+    teach_mic_name_rule(&ui);
     ui.set_mic_name_text(daemon_state.mic_name.clone().into());
     ui.set_slider_value(daemon_state.threshold);
     ui.set_rumble_filter(daemon_state.rumble_filter);
     ui.set_auto_level(daemon_state.auto_level);
     ui.set_system_default(daemon_state.system_default);
-
-    let last_valid_mic_name = Rc::new(std::cell::RefCell::new(daemon_state.mic_name.clone()));
 
     ui.set_selected_input_index(selection_for_node_name(
         &filtered_devices.borrow(),
@@ -728,10 +725,8 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         let ui_weak = ui_weak.clone();
         let devices = filtered_devices.clone();
         let applied = applied.clone();
-        let last_valid = last_valid_mic_name.clone();
-        move |default_name| {
+        move |_default_name| {
             if let Some(ui) = ui_weak.upgrade() {
-                *last_valid.borrow_mut() = default_name.to_string();
                 refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
             }
         }
@@ -757,9 +752,13 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                 let auto_level = ui.get_auto_level();
                 let system_default = ui.get_system_default();
                 let mic_name = ui.get_mic_name_text().to_string();
-                if mic_name.is_empty() {
-                    eprintln!("Cannot enable: mic name is empty");
-                    report_failure(&ui_weak, "Cannot turn on: the virtual mic name is empty");
+                if !is_valid_mic_name(&mic_name) {
+                    let msg = format!(
+                        "Cannot turn on: the virtual mic name is not valid, {}",
+                        mic_name_rule()
+                    );
+                    eprintln!("{msg}");
+                    report_failure(&ui_weak, &msg);
                     return;
                 }
 
@@ -879,27 +878,13 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         let ui_weak = ui_weak.clone();
         let devices = filtered_devices.clone();
         let applied = applied.clone();
-        let last_valid = last_valid_mic_name.clone();
-        move |text| {
-            if is_valid_mic_name_input(&text) {
-                *last_valid.borrow_mut() = text.to_string();
-                // The text field is the staged name — Enable sends it as
-                // typed — so every keystroke must update the list like any
-                // other control edit.
-                if let Some(ui) = ui_weak.upgrade() {
-                    refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
-                }
-                return;
+        move |_text| {
+            // The text field is the staged name — Enable sends it as
+            // typed — so every keystroke must update the list like any
+            // other control edit.
+            if let Some(ui) = ui_weak.upgrade() {
+                refresh_unsaved_changes(&ui, &devices.borrow(), &applied);
             }
-            let revert_to = last_valid.borrow().clone();
-            let ui_weak = ui_weak.clone();
-            slint::invoke_from_event_loop(move || {
-                if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_mic_name_text(revert_to.into());
-                    ui.set_mic_name_invalid_flash(true);
-                }
-            })
-            .ok();
         }
     });
 
@@ -1031,7 +1016,6 @@ fn run_app() -> Result<(), Box<dyn Error>> {
         let current_status = current_status.clone();
         let last_daemon_error = last_daemon_error.clone();
         let last_daemon_state = last_daemon_state.clone();
-        let last_valid = last_valid_mic_name.clone();
         let unreachable_notice = unreachable_notice.clone();
         let launch_failure = launch_failure.clone();
         move || {
@@ -1070,7 +1054,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                         // this window is open, and a daemon that was
                         // unreachable at launch reports them here for the
                         // first time.
-                        follow_daemon(&ui, &devices.borrow(), &applied, &last_valid, &state);
+                        follow_daemon(&ui, &devices.borrow(), &applied, &state);
 
                         if state.status != current_status.get() {
                             current_status.set(state.status);
@@ -1212,20 +1196,6 @@ mod tests {
             rumble_filter: std::cell::Cell::new(rumble_filter),
             auto_level: std::cell::Cell::new(auto_level),
             system_default: std::cell::Cell::new(false),
-        }
-    }
-
-    #[test]
-    fn the_name_field_accepts_empty_mid_edit_and_otherwise_defers_to_the_rule() {
-        assert!(is_valid_mic_name_input(""));
-
-        let long = "a".repeat(MIC_NAME_MAX_LEN + 1);
-        for input in ["Spectral-Mic", "a_b-C9", "has space", "café", "mic🎙", &long] {
-            assert_eq!(
-                is_valid_mic_name_input(input),
-                is_valid_mic_name(input),
-                "input {input:?}"
-            );
         }
     }
 
@@ -1819,6 +1789,7 @@ mod tests {
         fn open() -> (MainWindow, Rc<MinimalSoftwareWindow>) {
             let window = offscreen::window(920, 760);
             let ui = MainWindow::new().unwrap();
+            teach_mic_name_rule(&ui);
             ui.show().unwrap();
             (ui, window)
         }
@@ -1904,6 +1875,40 @@ mod tests {
             offscreen::draw(&window);
             assert_eq!(requests.get(), 2);
             assert!(ui.get_show_help(), "dismissing is no error");
+        }
+
+        /// The name field at the size the window opens with.
+        const NAME_FIELD: (f32, f32) = (600.0, 305.0);
+        /// The button that turns the mic on or off.
+        const POWER: (f32, f32) = (814.0, 74.0);
+
+        #[test]
+        fn a_name_that_breaks_a_rule_stays_as_typed_and_cannot_be_used() {
+            let too_long = "x".repeat(MIC_NAME_MAX_LEN + 1);
+            for typed in [too_long.as_str(), "My Mic", "caf\u{e9}", "a!"] {
+                let (ui, window) = open();
+                ui.set_input_devices(device_list_model(&[device(10, "A")]));
+                ui.set_selected_input_index(0);
+                ui.set_mic_name_text(SharedString::new());
+                let enables = Rc::new(Cell::new(0));
+                ui.on_enable_clicked({
+                    let enables = enables.clone();
+                    move || enables.set(enables.get() + 1)
+                });
+
+                offscreen::draw(&window);
+                offscreen::click(&window, NAME_FIELD.0, NAME_FIELD.1);
+                for c in typed.chars() {
+                    offscreen::press(&window, c);
+                }
+                assert_eq!(ui.get_mic_name_text(), typed);
+                offscreen::click(&window, POWER.0, POWER.1);
+                assert_eq!(enables.get(), 0, "turned on as {typed:?}");
+
+                ui.set_mic_name_text("x".repeat(MIC_NAME_MAX_LEN).into());
+                offscreen::click(&window, POWER.0, POWER.1);
+                assert_eq!(enables.get(), 1, "a name of the full length is fine");
+            }
         }
 
         /// Slint copies out of a text field only, and the one in the help is

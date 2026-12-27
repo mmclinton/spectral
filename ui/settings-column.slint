@@ -8,7 +8,11 @@ export component SettingsColumn inherits Rectangle {
     in property <string> default_mic_name;
     in property <int> mic_name_max;
     in-out property <string> mic_name_text;
-    in-out property <bool> invalid_flash;
+    // What stops the name from being used. Typing it is allowed all the
+    // same: a field that takes characters back is harder to follow than one
+    // that says what is wrong.
+    in property <bool> name_too_long;
+    in property <bool> name_has_bad_characters;
     in-out property <bool> system_default;
     in-out property <bool> rumble_filter;
     in-out property <bool> auto_level;
@@ -43,6 +47,7 @@ export component SettingsColumn inherits Rectangle {
     private property <length> rumble_y: root.has_heading
         ? root.heading_y + Theme.u(30)
         : root.default_y + root.row_height + Theme.u(8) + root.group_gap;
+    private property <bool> name_is_wrong: root.name_too_long || root.name_has_bad_characters;
 
     title := TextLine {
         x: 0px;
@@ -53,8 +58,9 @@ export component SettingsColumn inherits Rectangle {
         font-weight: 600;
     }
 
+    // A broken rule needs the room more.
     was := TextLine {
-        visible: root.was_mic_name != "";
+        visible: root.was_mic_name != "" && !root.name_has_bad_characters;
         x: title.preferred-width + Theme.u(8);
         y: Theme.u(23);
         width: Math.min(self.preferred-width, count.x - Theme.u(12) - self.x);
@@ -75,7 +81,7 @@ export component SettingsColumn inherits Rectangle {
         height: Theme.u(20);
         text: root.mic_name_text == "" ? "Enter a name." : "Letters, digits, - and _";
         font-size: Theme.font_small;
-        color: Theme.text_muted;
+        color: root.name_has_bad_characters ? Theme.alert : Theme.text_muted;
     }
 
     count := TextLine {
@@ -84,7 +90,7 @@ export component SettingsColumn inherits Rectangle {
         height: Theme.u(20);
         text: "\{root.mic_name_text.character-count} / \{root.mic_name_max}";
         font-size: Theme.font_small;
-        color: Theme.text_muted;
+        color: root.name_too_long ? Theme.alert : Theme.text_muted;
     }
 
     Rectangle {
@@ -93,19 +99,11 @@ export component SettingsColumn inherits Rectangle {
         width: reset.x - Theme.u(8);
         height: Theme.u(42);
         border-radius: Theme.u(6);
-        border-width: root.invalid_flash || mic_name.has-focus ? 2px : 1px;
-        border-color: root.invalid_flash ? Theme.alert
+        border-width: root.name_is_wrong || mic_name.has-focus ? 2px : 1px;
+        border-color: root.name_is_wrong ? Theme.alert
             : mic_name.has-focus ? Theme.focus
             : Theme.line;
         background: Theme.raised;
-
-        Timer {
-            interval: 400ms;
-            running: root.invalid_flash;
-            triggered => {
-                root.invalid_flash = false;
-            }
-        }
 
         // The clip cuts a scrolled name off at the text padding, not at the
         // border.

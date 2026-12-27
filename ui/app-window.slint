@@ -54,7 +54,6 @@ export component MainWindow inherits Window {
     in-out property <bool> show_help: false;
     in-out property <bool> show_device_help: false;
     in property <string> diagnostics_text;
-    in-out property <bool> mic_name_invalid_flash: false;
     in-out property <[string]> unsaved_changes;
 
     // What the daemon runs, which the controls may have moved on from.
@@ -79,6 +78,9 @@ export component MainWindow inherits Window {
     callback enable_clicked();
     callback disable_clicked();
     callback mic_name_text_changed(string);
+    // Whether the name has a character that is not allowed. The length has
+    // a display of its own.
+    pure callback has_bad_characters(string) -> bool;
     callback refresh_devices_clicked();
     callback open_url(string);
     callback start_recording();
@@ -136,6 +138,8 @@ export component MainWindow inherits Window {
 
     property <[string]> pending_changes: root.mic_enabled ? root.unsaved_changes : [];
     property <bool> has_selection: root.selected_input_index >= 0 && root.selected_input_index < root.input_devices.length;
+    property <bool> name_too_long: root.mic_name_text.character-count > root.mic_name_max;
+    property <bool> name_has_bad_characters: root.has_bad_characters(root.mic_name_text);
     property <bool> help_open: root.show_help || root.show_device_help;
 
     property <bool> compact: root.width < 860px;
@@ -165,6 +169,8 @@ export component MainWindow inherits Window {
             : root.has_selection ? root.input_devices[root.selected_input_index].name
             : "";
         mic_name: root.mic_enabled ? root.live_mic_name : root.mic_name_text;
+        can_enable: root.has_selection && root.mic_name_text != ""
+            && !root.name_too_long && !root.name_has_bad_characters;
         enable_clicked => {
             root.enable_clicked();
         }
@@ -221,7 +227,8 @@ export component MainWindow inherits Window {
         default_mic_name: root.default_mic_name;
         mic_name_max: root.mic_name_max;
         mic_name_text <=> root.mic_name_text;
-        invalid_flash <=> root.mic_name_invalid_flash;
+        name_too_long: root.name_too_long;
+        name_has_bad_characters: root.name_has_bad_characters;
         system_default <=> root.system_default;
         rumble_filter <=> root.rumble_filter;
         auto_level <=> root.auto_level;
@@ -343,6 +350,8 @@ export component MainWindow inherits Window {
         has_devices: root.input_devices.length > 0;
         has_selection: root.has_selection;
         mic_name_text: root.mic_name_text;
+        name_too_long: root.name_too_long;
+        name_has_bad_characters: root.name_has_bad_characters;
         live_input_name: root.live_input_name;
         live_mic_name: root.live_mic_name;
         changes: root.pending_changes;
