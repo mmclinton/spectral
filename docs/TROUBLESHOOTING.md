@@ -2,15 +2,15 @@
 
 ## My microphone isn't listed
 
-Click "Refresh", or see the in-app "Not seeing your device?" guide.
+Click "Refresh", or "Not listed?" beside it for the usual causes.
 
 ## An application doesn't offer the virtual mic
 
-Many applications enumerate input devices only at startup. Enable Spectral first, then restart the application.
+Many applications enumerate input devices only at startup. Turn the virtual mic on first, then restart the application.
 
 ## An application still picks up the noise
 
-It is probably recording from your real microphone. Select the virtual mic in the application's own audio settings. If it offers no choice and follows your system's default input, turn on "System default" in Spectral and click "Apply".
+It is probably recording from your real microphone. Select the virtual mic in the application's own audio settings. If it offers no choice and follows your system's default input, turn on "System default mic" in Spectral and, if the virtual mic is already on, click "Apply".
 
 ## My multi-channel audio interface behaves oddly
 
@@ -28,7 +28,7 @@ After something like `systemctl --user restart pipewire`, the list shows devices
 
 ## Something failed and I want to know why
 
-An "Error" chip appears in the app bar next to the status. Click it for the full message and a diagnostics summary. The daemon also logs to `$XDG_RUNTIME_DIR/spectral-daemon.log`.
+The window shows the full message, with diagnostic text to copy into a bug report. "Copy diagnostic text" at the bottom of Help copies the same text at any time. The daemon also logs to `$XDG_RUNTIME_DIR/spectral-daemon.log`.
 
 On a Flatpak install that path is inside the sandbox, so a host terminal cannot open it. Read it through the sandbox instead:
 
@@ -43,9 +43,9 @@ Under `$XDG_STATE_HOME/spectral/recordings`, which is `~/.local/state/spectral/r
 
 ## Known limitations
 
-- After you turn "System default" off, your previous input stays the default as if you had picked it in your sound settings, so a headset you plug in later no longer becomes the default by itself. If you unplug that input while Spectral is on, the virtual mic can become the default again. Picking an input in your sound settings fixes either one.
+- After you turn "System default mic" off, your previous input stays the default as if you had picked it in your sound settings, so a headset you plug in later no longer becomes the default by itself. If you unplug that input while Spectral is on, the virtual mic can become the default again. Picking an input in your sound settings fixes either one.
 - Channel handling is validated for mono and stereo inputs only; the multi-channel path described above is untested. Bluetooth microphones work — validated with AirPods Pro 2 — but no other Bluetooth device or codec has been tried.
-- WirePlumber 0.4, which Ubuntu 24.04 ships, can switch a Bluetooth headset back to its music profile while Spectral is idle. The headset's microphone then disappears, and Spectral turns off after 30 seconds without it. Choosing the headset's call profile in your sound settings before you enable Spectral should prevent this.
+- WirePlumber 0.4, which Ubuntu 24.04 ships, can switch a Bluetooth headset back to its music profile while Spectral is idle. The headset's microphone then disappears, and Spectral turns off after 30 seconds without it. Choosing the headset's call profile in your sound settings before you turn the virtual mic on should prevent this.
 - Voice-test recordings are not restored in the UI after relaunching the GUI.
 - The virtual mic does not come back by itself after you log in. Nothing installs a startup service, so open Spectral or run `spectral enable` once you are logged in — from your desktop's autostart, if you want it to happen on its own.
 
@@ -56,5 +56,5 @@ Issues go to [GitHub](https://github.com/mmclinton/spectral/issues). A useful re
 - your distribution, and how you installed Spectral;
 - your PipeWire and WirePlumber versions (`pipewire --version`, `wireplumber --version`);
 - the input device involved;
-- the Diagnostics box from the app bar's error details, if an error is showing;
+- the diagnostic text, from the error itself or from "Copy diagnostic text" at the bottom of Help;
 - the daemon log ([where to find it](#something-failed-and-i-want-to-know-why)).
