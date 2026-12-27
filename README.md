@@ -28,11 +28,13 @@ Spectral installs through Nix, from the flake in this repository or as `spectral
 ## Usage
 
 1. Launch the GUI: `spectral` (the daemon starts automatically)
-2. Select your input device from the list
-3. Adjust the threshold: higher values gate more strictly on voice activity
-4. Optionally flip any of the Voice Processing switches
-5. Click "Enable" to create the virtual mic
-6. Select the virtual mic in your application by its name (default "Spectral-Mic"), or turn on "System default" so that applications which follow your system's default input use it; "Rename"/"Reset" stage a new name, and both take effect on the next Enable/Apply
+2. Select your microphone from the list
+3. Adjust the voice threshold: higher values gate more strictly on voice activity
+4. Optionally turn on the rumble filter or auto level
+5. Click "Turn on" to create the virtual mic
+6. Select the virtual mic in your application by its name (default "Spectral-Mic"), or turn on "System Default Mic" so that applications which follow your system's default input use it
+
+While the virtual mic is on, changed settings wait until you click "Apply". The window marks each one with the value it had.
 
 > [!NOTE]
 > Everything except the voice test is also available from the terminal. The full reference is in [docs/CLI.md](docs/CLI.md).

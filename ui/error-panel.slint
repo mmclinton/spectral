@@ -1,0 +1,145 @@
+// The latest error and the text a bug report needs, in place of the settings
+// column until it is dismissed.
+
+import { AppButton, FocusBorder, Scroller, TextLine } from "controls.slint";
+import { ClickableLink } from "links.slint";
+import { Theme } from "theme.slint";
+
+export component ErrorPanel inherits Rectangle {
+    in property <string> error_text;
+    in property <string> diagnostics_text;
+
+    callback diagnostics_requested();
+    callback dismissed();
+
+    private property <length> inner: self.width - Theme.u(36);
+
+    border-bottom-left-radius: Theme.u(6);
+    border-bottom-right-radius: Theme.u(6);
+    background: Theme.raised;
+
+    accessible-role: region;
+    accessible-label: "Error";
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: Theme.u(4);
+        background: Theme.alert_fill;
+    }
+
+    TextLine {
+        x: Theme.u(18);
+        y: Theme.u(18);
+        height: Theme.u(24);
+        text: "Error";
+        font-size: Theme.font_label;
+        font-weight: 600;
+    }
+
+    // Three lines show; a longer message scrolls, with its bar in the padding.
+    message_box := Scroller {
+        x: Theme.u(18);
+        y: Theme.u(46);
+        width: parent.width - self.x;
+        height: Math.clamp(message.preferred-height, Theme.u(20), Theme.u(60) + 1px);
+        content_height: message.preferred-height;
+
+        message := Text {
+            x: 0px;
+            y: 0px;
+            width: root.inner;
+            text: root.error_text;
+            font-size: Theme.font_body;
+            line-height-factor: Theme.line_height(19, 13);
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+    }
+
+    TextLine {
+        x: Theme.u(18);
+        y: copy.y + Theme.u(5);
+        height: Theme.u(20);
+        text: "Diagnostic text";
+        color: Theme.text_muted;
+    }
+
+    copy := AppButton {
+        x: parent.width - Theme.u(18) - self.width;
+        y: message_box.y + message_box.height + Theme.u(14);
+        width: Theme.u(76);
+        height: Theme.u(30);
+        text: "Copy";
+        strong: true;
+        fill: Theme.raised;
+        clicked => {
+            root.diagnostics_requested();
+            diagnostics.select-all();
+            diagnostics.copy();
+        }
+    }
+
+    Rectangle {
+        x: Theme.u(18);
+        y: copy.y + copy.height + Theme.u(8);
+        width: root.inner;
+        height: dismiss.y - Theme.u(12) - self.y;
+        border-radius: Theme.u(6);
+        background: Theme.bg;
+
+        diagnostics_view := Scroller {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            content_height: diagnostics.preferred-height + Theme.u(16);
+
+            // A read-only TextInput rather than a Text, because only
+            // TextInput can be selected and copied from.
+            diagnostics := TextInput {
+                x: Theme.u(12);
+                y: Theme.u(8);
+                width: root.inner - Theme.u(24);
+                height: self.preferred-height;
+                text: root.diagnostics_text;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: Theme.font_small;
+                line-height-factor: Theme.line_height(17, 12);
+                color: Theme.text_muted;
+                selection-background-color: Theme.text_muted;
+                selection-foreground-color: Theme.on_fill;
+
+                accessible-role: text-input;
+                accessible-label: "Diagnostic text";
+                accessible-value: self.text;
+
+                // Follows the keys, but not the select-all of the Copy
+                // button, which would jump to the end.
+                cursor-position-changed(position) => {
+                    if (self.has-focus) {
+                        diagnostics_view.reveal(self.y + position.y - Theme.u(8), Theme.u(17 + 16));
+                    }
+                }
+            }
+        }
+
+        if diagnostics.has-focus: FocusBorder {
+            width: 100%;
+            height: 100%;
+            border-radius: parent.border-radius;
+        }
+    }
+
+    dismiss := ClickableLink {
+        x: Theme.u(18);
+        y: parent.height - Theme.u(38);
+        text: "Dismiss";
+        clicked => {
+            root.dismissed();
+        }
+    }
+}

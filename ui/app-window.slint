@@ -1,35 +1,31 @@
 import { Theme } from "theme.slint";
-import { AppBar } from "app-bar.slint";
+import { StatusHeader } from "status-header.slint";
 import { ThresholdBand } from "threshold-band.slint";
 import { SourcePanel, InputDevice } from "source-panel.slint";
-import { MicNameCard } from "mic-name-card.slint";
-import { ProcessingCard } from "processing-card.slint";
-import { VoiceTestCard } from "voice-test-card.slint";
+import { SettingsColumn } from "settings-column.slint";
+import { ErrorPanel } from "error-panel.slint";
+import { VoiceTest } from "voice-test.slint";
 import { Footer } from "footer.slint";
-import { DeviceHelpPopup } from "device-help-popup.slint";
-import { HelpPopup } from "help-popup.slint";
-import { ErrorPopup } from "error-popup.slint";
+import { HelpPane } from "help-pane.slint";
+import { DeviceHelpPane } from "device-help-pane.slint";
 
 // Embedded so every install renders the same face; packaging/subset-fonts.sh
 // regenerates these from upstream. One file per weight and style the
 // interface uses: Slint answers a request it cannot satisfy with the
 // nearest face it holds rather than synthesizing one.
-import "fonts/IosevkaAile-Regular.ttf";
-import "fonts/IosevkaAile-Medium.ttf";
-import "fonts/IosevkaAile-SemiBold.ttf";
-import "fonts/IosevkaAile-Bold.ttf";
-import "fonts/IosevkaAile-Italic.ttf";
-import "fonts/IosevkaAile-BoldItalic.ttf";
+import "fonts/IoskeleyMonoNL-Regular.ttf";
+import "fonts/IoskeleyMonoNL-Medium.ttf";
+import "fonts/IoskeleyMonoNL-SemiBold.ttf";
 
 export { InputDevice }
 
 export component MainWindow inherits Window {
     title: "Spectral";
-    default-font-family: "Iosevka Aile";
-    // The layout's arithmetic floor is ~676x647 (fixed chrome plus the
-    // right-column card minimums); the margin absorbs real font metrics.
-    // The preferred size is the launch size; the minimums only floor
-    // manual resizing.
+    default-font-family: "Ioskeley Mono NL";
+    // The preferred size is the launch size; the minimums only floor manual
+    // resizing. Every setting has to fit at the minimum. settings-column.slint
+    // takes missing height out of its rows, without a floor, so check them
+    // before lowering it.
     min-width: 720px;
     min-height: 680px;
     preferred-width: 920px;
@@ -37,6 +33,7 @@ export component MainWindow inherits Window {
     background: Theme.bg;
 
     property <string> default_mic_name: "Spectral-Mic";
+    in property <int> mic_name_max: 20;
     in-out property <string> mic_name_text: "Spectral-Mic";
     in-out property <int> selected_input_index: -1;
     in-out property <[InputDevice]> input_devices;
@@ -49,29 +46,46 @@ export component MainWindow inherits Window {
     in-out property <bool> is_playing_original: false;
     in-out property <bool> is_playing_filtered: false;
     in-out property <int> recording_countdown: 0;
-    in-out property <string> status_text: "Inactive";
     in-out property <string> error_text: "";
+    // The errors the user has dismissed. error_text keeps them, because the
+    // poll takes an empty one as a cue to show a standing error again.
+    in-out property <[string]> dismissed_errors;
     in-out property <bool> mic_enabled: false;
     in-out property <bool> reconnecting: false;
-    in-out property <bool> show_device_help_popup: false;
-    in-out property <bool> show_help_popup: false;
-    // Rust opens this one (the chip click has to snapshot fresh diagnostics
-    // first); Slint closes it, like the help popups above.
-    in-out property <bool> show_error_popup: false;
+    in-out property <bool> show_help: false;
+    in-out property <bool> show_device_help: false;
     in property <string> diagnostics_text;
-    in-out property <bool> mic_name_invalid_flash: false;
     in-out property <[string]> unsaved_changes;
+    // Goes up by one each time the microphones have been listed again.
+    in property <int> device_refreshes;
+
+    // What the daemon runs, which the controls may have moved on from.
+    in property <string> live_input_name;
+    // Its row, or -1 while it is not listed.
+    in property <int> live_input_index: -1;
+    in property <string> live_mic_name;
+
+    // The applied value of each setting whose control shows another one, and
+    // empty for the rest.
+    in property <string> was_threshold;
+    in property <string> was_input;
+    in property <string> was_mic_name;
+    in property <string> was_system_default;
+    in property <string> was_rumble_filter;
+    in property <string> was_auto_level;
 
     callback selected_input_index_changed(int);
     callback threshold_changed(int);
     callback rumble_filter_changed(bool);
     callback auto_level_changed(bool);
     callback system_default_changed(bool);
-    callback rename_clicked(string);
     callback reset_clicked(string);
     callback enable_clicked();
     callback disable_clicked();
     callback mic_name_text_changed(string);
+    // Whether the name has a character that is not allowed. The length has
+    // a display of its own.
+    pure callback has_bad_characters(string) -> bool;
     callback refresh_devices_clicked();
     callback open_url(string);
     callback start_recording();
@@ -81,7 +95,10 @@ export component MainWindow inherits Window {
     callback play_filtered();
     callback stop_filtered();
     callback poll_daemon_state();
-    callback error_chip_clicked();
+    callback diagnostics_requested();
+    callback dismiss_error();
+    // Whether the list has the error. Slint's own any() is experimental.
+    pure callback is_dismissed([string], string) -> bool;
 
     // Always-on daemon reconcile: 1s heartbeat, 250ms while playback
     // glyphs need snappy updates
@@ -93,163 +110,273 @@ export component MainWindow inherits Window {
         }
     }
 
-    VerticalLayout {
-        AppBar {
-            // Derived, not pushed from Rust, for the same reason as the
-            // color below: Rust writes one flag and the presentation stays
-            // in one place. The mic really is up while reconnecting, so
-            // mic_enabled stays true and the footer keeps offering Disable.
-            status_text: root.reconnecting ? "Reconnecting" : root.status_text;
-            status_color: root.reconnecting
-                ? Theme.warn
-                : (root.mic_enabled ? Theme.ok : Theme.text_muted);
-            mic_enabled: root.mic_enabled;
-            // Derived in Slint so the ~20 Rust error sites keep writing one
-            // string and nothing else: error_text stays the single store.
-            has_error: root.error_text != "";
-            open_url(url) => {
-                root.open_url(url);
-            }
-            help_clicked => {
-                root.show_help_popup = true;
-            }
-            error_chip_clicked => {
-                root.error_chip_clicked();
-            }
-        }
-
-        ThresholdBand {
-            value <=> root.slider_value;
-            threshold_changed(value) => {
-                root.threshold_changed(value);
-            }
-        }
-
-        HorizontalLayout {
-            vertical-stretch: 1;
-            padding-top: 16px;
-            padding-bottom: 16px;
-            padding-left: 20px;
-            padding-right: 20px;
-            spacing: 16px;
-
-            SourcePanel {
-                horizontal-stretch: 1;
-                devices: root.input_devices;
-                current_index <=> root.selected_input_index;
-                selection_changed(idx) => {
-                    root.selected_input_index_changed(idx);
-                }
-                refresh_clicked => {
-                    root.refresh_devices_clicked();
-                }
-                device_help_clicked => {
-                    root.show_device_help_popup = true;
-                }
-            }
-
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 16px;
-
-                MicNameCard {
-                    vertical-stretch: 0;
-                    default_mic_name: root.default_mic_name;
-                    mic_name_text <=> root.mic_name_text;
-                    invalid_flash <=> root.mic_name_invalid_flash;
-                    system_default <=> root.system_default;
-                    system_default_changed(checked) => {
-                        root.system_default_changed(checked);
-                    }
-                    rename_clicked(name) => {
-                        root.rename_clicked(name);
-                    }
-                    reset_clicked(name) => {
-                        root.reset_clicked(name);
-                    }
-                    mic_name_text_changed(text) => {
-                        root.mic_name_text_changed(text);
-                    }
-                }
-
-                ProcessingCard {
-                    vertical-stretch: 1;
-                    rumble_filter <=> root.rumble_filter;
-                    auto_level <=> root.auto_level;
-                    rumble_filter_changed(checked) => {
-                        root.rumble_filter_changed(checked);
-                    }
-                    auto_level_changed(checked) => {
-                        root.auto_level_changed(checked);
-                    }
-                }
-
-                VoiceTestCard {
-                    vertical-stretch: 0;
-                    mic_enabled: root.mic_enabled;
-                    is_recording <=> root.is_recording;
-                    has_recording <=> root.has_recording;
-                    is_playing_original <=> root.is_playing_original;
-                    is_playing_filtered <=> root.is_playing_filtered;
-                    recording_countdown <=> root.recording_countdown;
-                    start_recording => {
-                        root.start_recording();
-                    }
-                    stop_recording => {
-                        root.stop_recording();
-                    }
-                    play_original => {
-                        root.play_original();
-                    }
-                    stop_original => {
-                        root.stop_original();
-                    }
-                    play_filtered => {
-                        root.play_filtered();
-                    }
-                    stop_filtered => {
-                        root.stop_filtered();
-                    }
-                }
-            }
-        }
-
-        Footer {
-            mic_enabled: root.mic_enabled;
-            is_recording: root.is_recording;
-            unsaved_changes: root.unsaved_changes;
-            enable_clicked => {
-                root.enable_clicked();
-            }
-            disable_clicked => {
-                root.disable_clicked();
+    // Here rather than in the voice test, which is not there while a help
+    // pane is open: a recording has to end on time all the same.
+    Timer {
+        interval: 1s;
+        running: root.is_recording;
+        triggered => {
+            root.recording_countdown += 1;
+            if (root.recording_countdown >= 15) {
+                root.is_recording = false;
+                root.has_recording = true;
+                root.stop_recording();
             }
         }
     }
 
-    if root.show_device_help_popup: DeviceHelpPopup {
-        width: parent.width;
-        height: parent.height;
-        close_clicked => {
-            root.show_device_help_popup = false;
+    // The boxes grow evenly with the window. The text switches to its larger
+    // size at the end of that, where they have the room for it. Their own
+    // size never comes from the text's, so only the letters change then, and
+    // where long text wraps.
+    //
+    // Goes through a change handler because a binding would be a loop: the
+    // window's own size depends on the scale as far as the compiler knows.
+    property <float> largest_scale: 1.125;
+    property <float> wanted_scale: Math.clamp(Math.min(root.width / 920px, root.height / 760px), 1, root.largest_scale);
+    changed wanted_scale => {
+        root.apply_scale();
+    }
+    init => {
+        root.apply_scale();
+    }
+    function apply_scale() {
+        Theme.scale = root.wanted_scale;
+        Theme.text_scale = root.wanted_scale == root.largest_scale ? root.largest_scale : 1;
+    }
+
+    out property <string> shown_error: root.is_dismissed(root.dismissed_errors, root.error_text) ? "" : root.error_text;
+    changed shown_error => {
+        if (root.shown_error != "") {
+            // An error behind a help pane would go unseen.
+            root.close_help();
+            root.diagnostics_requested();
         }
     }
 
-    if root.show_help_popup: HelpPopup {
+    property <[string]> pending_changes: root.mic_enabled ? root.unsaved_changes : [];
+    property <bool> has_selection: root.selected_input_index >= 0 && root.selected_input_index < root.input_devices.length;
+    property <bool> name_too_long: root.mic_name_text.character-count > root.mic_name_max;
+    property <bool> name_has_bad_characters: root.has_bad_characters(root.mic_name_text);
+    property <bool> help_open: root.show_help || root.show_device_help;
+
+    property <bool> compact: root.width < 860px;
+    property <length> margin: Theme.u(28);
+    property <length> column_width: (root.width - 2 * root.margin - Theme.u(20)) / 2;
+    property <length> column_x: root.margin + root.column_width + Theme.u(20);
+    // The settings take the height the fixed bands leave. Rounded as a whole:
+    // two bands of the same height would grow at the same moment.
+    property <length> settings_y: Theme.u(226);
+    property <length> settings_height: footer.y - Theme.u(89) - root.settings_y;
+
+    public function close_help() {
+        root.show_help = false;
+        root.show_device_help = false;
+    }
+
+    header := StatusHeader {
+        x: 0px;
+        y: 0px;
         width: parent.width;
-        height: parent.height;
-        close_clicked => {
-            root.show_help_popup = false;
+        height: Theme.u(113);
+        compact: root.compact;
+        mic_enabled: root.mic_enabled;
+        reconnecting: root.reconnecting;
+        has_error: root.shown_error != "";
+        is_recording: root.is_recording;
+        input_name: root.mic_enabled ? root.live_input_name
+            : root.has_selection ? root.input_devices[root.selected_input_index].name
+            : "";
+        mic_name: root.mic_enabled ? root.live_mic_name : root.mic_name_text;
+        can_enable: root.has_selection && root.mic_name_text != ""
+            && !root.name_too_long && !root.name_has_bad_characters;
+        enable_clicked => {
+            root.enable_clicked();
+        }
+        disable_clicked => {
+            root.disable_clicked();
+        }
+        help_clicked => {
+            root.show_help = !root.show_help;
+            root.show_device_help = false;
         }
     }
 
-    if root.show_error_popup: ErrorPopup {
+    if !root.help_open: ThresholdBand {
+        x: 0px;
+        y: header.height;
         width: parent.width;
-        height: parent.height;
-        error_text: root.error_text;
+        height: root.settings_y - self.y;
+        value <=> root.slider_value;
+        was: root.mic_enabled ? root.was_threshold : "";
+        threshold_changed(value) => {
+            root.threshold_changed(value);
+        }
+    }
+
+    // Hidden rather than removed behind a help pane, to keep its place in a
+    // long list.
+    SourcePanel {
+        visible: !root.help_open;
+        x: root.margin;
+        y: root.settings_y;
+        width: root.column_width;
+        height: root.settings_height;
+        compact: root.compact;
+        devices: root.input_devices;
+        current_index <=> root.selected_input_index;
+        disconnected_index: root.mic_enabled && root.reconnecting ? root.live_input_index : -1;
+        was: root.mic_enabled ? root.was_input : "";
+        refreshes: root.device_refreshes;
+        selection_changed(index) => {
+            root.selected_input_index_changed(index);
+        }
+        refresh_clicked => {
+            root.refresh_devices_clicked();
+        }
+        device_help_clicked => {
+            root.show_device_help = true;
+        }
+    }
+
+    if !root.help_open && root.shown_error == "": SettingsColumn {
+        x: root.column_x;
+        y: root.settings_y;
+        width: root.column_width;
+        height: root.settings_height;
+        default_mic_name: root.default_mic_name;
+        mic_name_max: root.mic_name_max;
+        mic_name_text <=> root.mic_name_text;
+        name_too_long: root.name_too_long;
+        name_has_bad_characters: root.name_has_bad_characters;
+        system_default <=> root.system_default;
+        rumble_filter <=> root.rumble_filter;
+        auto_level <=> root.auto_level;
+        was_mic_name: root.mic_enabled ? root.was_mic_name : "";
+        was_system_default: root.mic_enabled ? root.was_system_default : "";
+        was_rumble_filter: root.mic_enabled ? root.was_rumble_filter : "";
+        was_auto_level: root.mic_enabled ? root.was_auto_level : "";
+        mic_name_text_changed(text) => {
+            root.mic_name_text_changed(text);
+        }
+        reset_clicked(name) => {
+            root.reset_clicked(name);
+        }
+        system_default_changed(checked) => {
+            root.system_default_changed(checked);
+        }
+        rumble_filter_changed(checked) => {
+            root.rumble_filter_changed(checked);
+        }
+        auto_level_changed(checked) => {
+            root.auto_level_changed(checked);
+        }
+    }
+
+    if !root.help_open && root.shown_error != "": ErrorPanel {
+        x: root.column_x;
+        y: root.settings_y + Theme.u(16);
+        width: root.column_width;
+        height: root.settings_height - Theme.u(32);
+        error_text: root.shown_error;
         diagnostics_text: root.diagnostics_text;
-        close_clicked => {
-            root.show_error_popup = false;
+        diagnostics_requested => {
+            root.diagnostics_requested();
+        }
+        dismissed => {
+            root.dismiss_error();
+        }
+    }
+
+    if !root.help_open: VoiceTest {
+        x: 0px;
+        y: footer.y - self.height;
+        width: parent.width;
+        height: Theme.u(89);
+        compact: root.compact;
+        column_x: root.column_x;
+        mic_enabled: root.mic_enabled;
+        reconnecting: root.reconnecting;
+        has_changes: root.pending_changes.length > 0;
+        is_recording <=> root.is_recording;
+        has_recording <=> root.has_recording;
+        is_playing_original <=> root.is_playing_original;
+        is_playing_filtered <=> root.is_playing_filtered;
+        recording_countdown <=> root.recording_countdown;
+        start_recording => {
+            root.start_recording();
+        }
+        stop_recording => {
+            root.stop_recording();
+        }
+        play_original => {
+            root.play_original();
+        }
+        stop_original => {
+            root.stop_original();
+        }
+        play_filtered => {
+            root.play_filtered();
+        }
+        stop_filtered => {
+            root.stop_filtered();
+        }
+    }
+
+    if root.show_help: HelpPane {
+        x: 0px;
+        y: header.height;
+        width: parent.width;
+        height: footer.y - self.y;
+        diagnostics_text: root.diagnostics_text;
+        back_clicked => {
+            root.close_help();
+        }
+        device_help_clicked => {
+            root.show_device_help = true;
+            root.show_help = false;
+        }
+        open_url(url) => {
+            root.open_url(url);
+        }
+        diagnostics_requested => {
+            root.diagnostics_requested();
+        }
+    }
+
+    if root.show_device_help: DeviceHelpPane {
+        x: 0px;
+        y: header.height;
+        width: parent.width;
+        height: footer.y - self.y;
+        back_clicked => {
+            root.close_help();
+        }
+        refresh_clicked => {
+            root.refresh_devices_clicked();
+            root.close_help();
+        }
+    }
+
+    footer := Footer {
+        x: 0px;
+        y: parent.height - self.height;
+        width: parent.width;
+        height: Theme.u(65);
+        compact: root.compact;
+        mic_enabled: root.mic_enabled;
+        reconnecting: root.mic_enabled && root.reconnecting;
+        is_recording: root.is_recording;
+        has_devices: root.input_devices.length > 0;
+        has_selection: root.has_selection;
+        mic_name_text: root.mic_name_text;
+        name_too_long: root.name_too_long;
+        name_has_bad_characters: root.name_has_bad_characters;
+        live_input_name: root.live_input_name;
+        live_mic_name: root.live_mic_name;
+        changes: root.pending_changes;
+        apply_clicked => {
+            root.enable_clicked();
         }
     }
 }

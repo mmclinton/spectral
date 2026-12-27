@@ -1,0 +1,234 @@
+// The settings that are a name or a switch. Nothing changes in the daemon
+// until the mic is turned on, or the changes are applied while it is.
+
+import { AppButton, SwitchRow, TextLine } from "controls.slint";
+import { Theme } from "theme.slint";
+
+export component SettingsColumn inherits Rectangle {
+    in property <string> default_mic_name;
+    in property <int> mic_name_max;
+    in-out property <string> mic_name_text;
+    // What stops the name from being used. Typing it is allowed all the
+    // same: a field that takes characters back is harder to follow than one
+    // that says what is wrong.
+    in property <bool> name_too_long;
+    in property <bool> name_has_bad_characters;
+    in-out property <bool> system_default;
+    in-out property <bool> rumble_filter;
+    in-out property <bool> auto_level;
+    // The applied value of each setting that no longer shows it.
+    in property <string> was_mic_name;
+    in property <string> was_system_default;
+    in property <string> was_rumble_filter;
+    in property <string> was_auto_level;
+
+    callback mic_name_text_changed(string);
+    callback reset_clicked(string);
+    callback system_default_changed(bool);
+    callback rumble_filter_changed(bool);
+    callback auto_level_changed(bool);
+
+    // Every setting fits at the window's minimum height, without scrolling.
+    // `roomy` is the height that holds everything at full size. Below it the
+    // "Voice Processing" heading goes, which leaves the rows at full size
+    // except near the minimum, where the missing height comes out of them.
+    // Height to spare widens the gaps around the first row, up to a point.
+    private property <length> roomy: Theme.u(356);
+    private property <bool> has_heading: self.height > root.roomy - 1px;
+    private property <length> spare: root.has_heading
+        ? self.height - root.roomy
+        : self.height - Theme.u(100 + 12 + 2 * 8 + 16) - 3 * root.row_height;
+    private property <length> group_gap: Math.clamp(root.spare, 0px, Theme.u(24)) / 2;
+    private property <length> row_height: root.has_heading
+        ? Theme.u(58)
+        : Math.min(Theme.u(58), (self.height - Theme.u(100 + 12 + 2 * 8 + 16)) / 3);
+    private property <length> default_y: Theme.u(112) + root.group_gap;
+    private property <length> heading_y: root.default_y + root.row_height + Theme.u(16) + root.group_gap;
+    private property <length> rumble_y: root.has_heading
+        ? root.heading_y + Theme.u(30)
+        : root.default_y + root.row_height + Theme.u(8) + root.group_gap;
+    private property <bool> name_is_wrong: root.name_too_long || root.name_has_bad_characters;
+
+    title := TextLine {
+        x: 0px;
+        y: Theme.u(23);
+        height: Theme.u(20);
+        text: "Virtual Mic Name";
+        font-size: Theme.font_label;
+        font-weight: 600;
+    }
+
+    // A broken rule needs the room more.
+    was := TextLine {
+        visible: root.was_mic_name != "" && !root.name_has_bad_characters;
+        x: title.preferred-width + Theme.u(8);
+        y: Theme.u(23);
+        width: Math.min(self.preferred-width, count.x - Theme.u(12) - self.x);
+        height: Theme.u(20);
+        text: "Was " + root.was_mic_name;
+        font-size: Theme.font_small;
+        color: Theme.changed;
+        overflow: elide;
+    }
+
+    // Gives way to the title and the marker when they leave no room for it.
+    TextLine {
+        private property <length> taken: (was.visible ? was.x + was.width : title.preferred-width) + Theme.u(14);
+
+        visible: self.x >= self.taken;
+        x: count.x - self.preferred-width - Theme.u(14);
+        y: Theme.u(23);
+        height: Theme.u(20);
+        text: root.mic_name_text == "" ? "Enter a name." : "Letters, digits, - and _";
+        font-size: Theme.font_small;
+        color: root.name_has_bad_characters ? Theme.alert : Theme.text_muted;
+    }
+
+    count := TextLine {
+        x: parent.width - self.preferred-width;
+        y: Theme.u(23);
+        height: Theme.u(20);
+        text: "\{root.mic_name_text.character-count} / \{root.mic_name_max}";
+        font-size: Theme.font_small;
+        color: root.name_too_long ? Theme.alert : Theme.text_muted;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: Theme.u(58);
+        width: reset.x - Theme.u(8);
+        height: Theme.u(42);
+        border-radius: Theme.u(6);
+        border-width: root.name_is_wrong || mic_name.has-focus ? 2px : 1px;
+        border-color: root.name_is_wrong ? Theme.alert
+            : mic_name.has-focus ? Theme.focus
+            : Theme.line;
+        background: Theme.raised;
+
+        // The clip cuts a scrolled name off at the text padding, not at the
+        // border.
+        Rectangle {
+            x: Theme.u(12) + 1px;
+            y: 2px;
+            width: parent.width - 2 * self.x;
+            height: parent.height - 4px;
+            clip: true;
+
+            mic_name := TextInput {
+                x: 0px;
+                y: 0px;
+                width: max(parent.width, self.preferred-width + self.text-cursor-width);
+                height: parent.height;
+                text <=> root.mic_name_text;
+                font-size: Theme.font_label;
+                color: Theme.text;
+                selection-background-color: Theme.text_muted;
+                selection-foreground-color: Theme.on_fill;
+                vertical-alignment: center;
+
+                accessible-role: text-input;
+                accessible-label: "Virtual Mic Name";
+                accessible-description: "Letters, digits, - and _, up to \{root.mic_name_max}";
+                accessible-value: self.text;
+
+                // TextInput never scrolls on its own; keep the cursor
+                // visible per the upstream TextInput reference pattern.
+                // Only while typing: the first change arrives before the
+                // field has a width, and would scroll the name out of it.
+                cursor-position-changed(position) => {
+                    if (!self.has-focus) {
+                        return;
+                    }
+                    if (position.x + self.x < 0px) {
+                        self.x = -position.x;
+                    } else if (position.x + self.x > parent.width - self.text-cursor-width) {
+                        self.x = parent.width - position.x - self.text-cursor-width;
+                    }
+                }
+                changed width => {
+                    self.x = Math.clamp(self.x, parent.width - self.width, 0px);
+                }
+                edited => {
+                    root.mic_name_text_changed(self.text);
+                }
+            }
+        }
+
+        // The padding belongs to the field too.
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: text;
+            z: -1;
+            clicked => {
+                mic_name.focus();
+            }
+        }
+    }
+
+    reset := AppButton {
+        x: parent.width - self.width;
+        y: Theme.u(58);
+        width: self.label_width + Theme.u(26);
+        height: Theme.u(42);
+        text: "Reset";
+        font_weight: 500;
+        enabled: root.mic_name_text != root.default_mic_name;
+        clicked => {
+            mic_name.clear-focus();
+            root.mic_name_text = root.default_mic_name;
+            root.reset_clicked(root.default_mic_name);
+        }
+    }
+
+    SwitchRow {
+        x: 0px;
+        y: root.default_y;
+        width: parent.width;
+        height: root.row_height;
+        label: "System Default Mic";
+        hint: "For apps set to Default.";
+        was: root.was_system_default;
+        checked <=> root.system_default;
+        toggled(checked) => {
+            root.system_default_changed(checked);
+        }
+    }
+
+    if root.has_heading: TextLine {
+        x: 0px;
+        y: root.heading_y;
+        height: Theme.u(22);
+        text: "Voice Processing";
+        font-size: Theme.font_label;
+        font-weight: 600;
+    }
+
+    SwitchRow {
+        x: 0px;
+        y: root.rumble_y;
+        width: parent.width;
+        height: root.row_height;
+        label: "Rumble Filter";
+        hint: "Cuts desk thumps and low hum.";
+        was: root.was_rumble_filter;
+        checked <=> root.rumble_filter;
+        toggled(checked) => {
+            root.rumble_filter_changed(checked);
+        }
+    }
+
+    SwitchRow {
+        x: 0px;
+        y: root.rumble_y + root.row_height + Theme.u(8);
+        width: parent.width;
+        height: root.row_height;
+        label: "Auto Level";
+        hint: "Keeps your voice steady.";
+        was: root.was_auto_level;
+        checked <=> root.auto_level;
+        toggled(checked) => {
+            root.auto_level_changed(checked);
+        }
+    }
+}

@@ -1,34 +1,61 @@
-// Hand-rolled controls sharing the app accent. std-widgets exposes every
-// Palette brush as `out` and the fluent widgets hardcode their own colors,
-// so owning these controls is the only way their accent can match the rest
-// of the theme.
+// Hand-rolled controls sharing the app's tokens. The fluent widgets hardcode
+// their own colors, so owning these controls is the only way they can match
+// the rest of the theme.
 
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
-export component AppButton {
-    in property <string> text;
-    in property <bool> primary: false;
+// One line of text, centered in whatever line height the caller gives it.
+export component TextLine inherits Text {
+    font-size: Theme.font_body;
+    color: Theme.text;
+    vertical-alignment: center;
+}
+
+export component FocusBorder inherits Rectangle {
+    border-width: 2px;
+    border-color: Theme.focus;
+}
+
+// The clicks, keys and focus of anything that acts as a button. Fills the
+// control it sits in, which draws itself from the outputs here.
+export component Pressable {
     in property <bool> enabled: true;
+    out property <bool> has_hover: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    // A click already shows where the focus went, so only the keyboard
+    // brings the border up.
+    out property <bool> shows_focus: scope.has-focus && root.by_keyboard;
 
     callback clicked();
+    // Tab reached this control. It may be scrolled out of sight.
+    callback tabbed_to();
 
-    min-width: max(32px, label.preferred-width + 24px);
-    min-height: 32px;
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    forward-focus: focus_scope;
+    private property <bool> by_keyboard: false;
 
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-enabled: root.enabled;
-    accessible-action-default => {
-        if (root.enabled) {
-            root.clicked();
+    forward-focus: scope;
+
+    // A disabled scope does not hear that the focus moved on, and would
+    // claim to have it from then on.
+    changed enabled => {
+        if (!root.enabled) {
+            root.by_keyboard = false;
         }
     }
 
-    focus_scope := FocusScope {
+    scope := FocusScope {
+        width: 100%;
+        height: 100%;
         enabled: root.enabled;
+
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) {
+                root.by_keyboard = true;
+                root.tabbed_to();
+            } else if (reason != FocusReason.window-activation) {
+                root.by_keyboard = false;
+            }
+        }
 
         key-pressed(event) => {
             // FocusScope's own `enabled` does not stop key delivery to a
@@ -41,136 +68,231 @@ export component AppButton {
             reject
         }
 
-        Rectangle {
-            border-radius: 4px;
-            border-width: 1px;
-            background: !root.enabled ? Theme.border_subtle
-                : touch.pressed ? (root.primary ? Theme.accent.darker(0.2) : Theme.inset)
-                : touch.has-hover ? (root.primary ? Theme.accent.brighter(0.15) : Theme.border_subtle.brighter(0.6))
-                : (root.primary ? Theme.accent : Theme.border_subtle);
-            border-color: focus_scope.has-focus ? Theme.accent_bright
-                : !root.enabled ? Theme.border_subtle
-                : root.primary ? transparent
-                : Theme.border;
-
-            label := Text {
-                text: root.text;
-                font-size: Theme.font_body;
-                font-weight: 600;
-                color: !root.enabled ? Theme.text_disabled
-                    : root.primary ? white
-                    : Theme.text_primary;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-
-            touch := TouchArea {
-                enabled: root.enabled;
-                clicked => {
-                    focus_scope.focus();
-                    root.clicked();
-                }
+        touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            enabled: root.enabled;
+            clicked => {
+                scope.focus();
+                root.clicked();
             }
         }
     }
 }
 
-export component AppSwitch {
-    in property <string> label;
+export component AppButton inherits Rectangle {
+    in property <string> text;
     in property <bool> enabled: true;
+    // A solid fill without a border, for the action a state calls for.
+    in property <bool> filled: false;
+    // The stronger border, for quiet buttons that matter.
+    in property <bool> strong: false;
+    in property <color> fill: Theme.bg;
+    in property <color> disabled_fill: Theme.bg;
+    in property <color> label_color: root.filled ? Theme.on_fill : Theme.text;
+    in property <length> font_size: Theme.font_body;
+    in property <int> font_weight: 600;
+    in property <bool> has_dot: false;
+    in property <color> dot_color: Theme.alert;
+    // The room for a label in `font_body`, whose letters are all 7.8 wide.
+    // Not measured, or the button would jump when the text changes size.
+    out property <length> label_width: Theme.u(Math.round(root.text.character-count * 7.8));
+
+    callback clicked();
+    callback tabbed_to();
+
+    forward-focus: pressable;
+    border-radius: Theme.u(6);
+    border-width: root.filled && root.enabled ? 0px : 1px;
+    border-color: root.enabled && root.strong ? Theme.line_strong : Theme.line;
+    background: !root.enabled ? root.disabled_fill
+        : root.filled ? (pressable.pressed ? root.fill.darker(0.1)
+            : pressable.has_hover ? root.fill.brighter(0.1)
+            : root.fill)
+        : pressable.pressed ? Theme.line.darker(0.1)
+        : pressable.has_hover ? Theme.line
+        : root.fill;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    private property <length> dot_room: root.has_dot ? Theme.u(20) : 0px;
+
+    if root.has_dot: Rectangle {
+        x: label.x - root.dot_room;
+        y: (parent.height - self.height) / 2;
+        width: Theme.u(10);
+        height: Theme.u(10);
+        border-radius: self.width / 2;
+        background: root.enabled ? root.dot_color : Theme.text_disabled;
+    }
+
+    // The renderer puts text on whole pixels, and the exact center of a 14px
+    // label is just past the point where that takes it a pixel too low.
+    label := Text {
+        x: (parent.width - self.width + root.dot_room) / 2;
+        y: (parent.height - self.height) / 2 - 0.25px;
+        text: root.text;
+        font-size: root.font_size;
+        font-weight: root.font_weight;
+        color: root.enabled ? root.label_color : Theme.text_disabled;
+    }
+
+    pressable := Pressable {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+        tabbed_to => {
+            root.tabbed_to();
+        }
+    }
+
+    // Clear of a filled button, whose color would swallow it.
+    if pressable.shows_focus: FocusBorder {
+        private property <length> gap: root.filled ? 4px : 0px;
+
+        x: -self.gap;
+        y: -self.gap;
+        width: parent.width + 2 * self.gap;
+        height: parent.height + 2 * self.gap;
+        border-radius: root.border-radius + self.gap;
+    }
+}
+
+component SwitchTrack inherits Rectangle {
+    in property <bool> checked;
+
+    width: Theme.u(42);
+    height: Theme.u(24);
+    border-radius: self.height / 2;
+    border-width: root.checked ? 0px : 1px;
+    border-color: Theme.line_strong;
+    background: root.checked ? Theme.text_muted : Theme.raised;
+
+    Rectangle {
+        x: root.checked ? parent.width - self.width - Theme.u(4) : Theme.u(4);
+        y: (parent.height - self.height) / 2;
+        width: Theme.u(16);
+        height: Theme.u(16);
+        border-radius: self.width / 2;
+        background: root.checked ? Theme.on_fill : Theme.text_muted;
+        animate x { duration: 150ms; easing: ease-in-out; }
+    }
+}
+
+// A switch with its label and a plain-language hint. The whole row toggles.
+export component SwitchRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    // The applied value, when the switch no longer shows it.
+    in property <string> was;
     in-out property <bool> checked;
 
-    callback toggled();
+    callback toggled(bool);
 
-    width: 40px;
-    height: 20px;
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    forward-focus: focus_scope;
+    private property <length> text_x: Theme.u(66) + 1px;
+    private property <length> text_y: (self.height - Theme.u(42)) / 2;
 
-    accessible-role: checkbox;
+    function toggle() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
+    forward-focus: pressable;
+    border-radius: Theme.u(6);
+    border-width: 1px;
+    border-color: Theme.line;
+    background: pressable.has_hover ? Theme.raised : Theme.panel;
+
+    accessible-role: switch;
     accessible-label: root.label;
+    accessible-description: root.hint;
     accessible-checkable: true;
     accessible-checked: root.checked;
-    accessible-enabled: root.enabled;
     accessible-action-default => {
         root.toggle();
     }
 
-    function toggle() {
-        if (root.enabled) {
-            root.checked = !root.checked;
-            root.toggled();
+    SwitchTrack {
+        x: Theme.u(12) + 1px;
+        y: (parent.height - self.height) / 2;
+        checked: root.checked;
+    }
+
+    title := TextLine {
+        x: root.text_x;
+        y: root.text_y;
+        height: Theme.u(22);
+        text: root.label;
+        font-size: Theme.font_label;
+        font-weight: 600;
+    }
+
+    if root.was != "": TextLine {
+        x: title.x + title.preferred-width + Theme.u(10);
+        y: root.text_y;
+        height: Theme.u(22);
+        text: "Was " + root.was;
+        font-size: Theme.font_small;
+        color: Theme.changed;
+    }
+
+    TextLine {
+        x: root.text_x;
+        y: root.text_y + Theme.u(22);
+        height: Theme.u(20);
+        text: root.hint;
+        color: Theme.text_muted;
+    }
+
+    pressable := Pressable {
+        width: 100%;
+        height: 100%;
+        clicked => {
+            root.toggle();
         }
     }
 
-    focus_scope := FocusScope {
-        enabled: root.enabled;
-
-        key-pressed(event) => {
-            if (event.text == " " || event.text == Key.Return) {
-                root.toggle();
-                return accept;
-            }
-            reject
-        }
-
-        rail := Rectangle {
-            border-radius: self.height / 2;
-            border-width: 2px;
-            background: !root.enabled ? Theme.border_subtle
-                : root.checked ? (touch.has-hover ? Theme.accent.brighter(0.15) : Theme.accent)
-                : (touch.has-hover ? Theme.border_subtle.brighter(0.6) : Theme.inset);
-            border-color: focus_scope.has-focus ? Theme.accent_bright
-                : root.checked || !root.enabled ? transparent
-                : Theme.border;
-
-            thumb := Rectangle {
-                width: 14px;
-                height: 14px;
-                y: (parent.height - self.height) / 2;
-                x: root.checked ? parent.width - self.width - 3px : 3px;
-                border-radius: self.width / 2;
-                background: !root.enabled ? Theme.text_disabled
-                    : root.checked ? white
-                    : Theme.text_muted;
-                animate x { duration: 150ms; easing: ease-in-out; }
-            }
-
-            touch := TouchArea {
-                enabled: root.enabled;
-                clicked => {
-                    focus_scope.focus();
-                    root.toggle();
-                }
-            }
-        }
+    if pressable.shows_focus: FocusBorder {
+        width: 100%;
+        height: 100%;
+        border-radius: root.border-radius;
     }
 }
 
 // Integer-valued: the app's only slider is the 0-100 threshold, and int
 // keeps `value <=>` type-compatible with the staged threshold, so external
 // updates keep flowing after the user drags (no binding to destroy).
-// The track spans the full component width - the fluent slider inset it by
-// half a thumb, misaligning it with text sharing the same margin - so the
-// thumb overhangs the box by up to 7px at the extremes; parents must not clip.
+// The thumb stays inside the track's width, so its center travels a thumb
+// ring less than the track is long.
 export component AppSlider {
     in property <string> label;
-    in property <bool> enabled: true;
     in property <int> minimum: 0;
     in property <int> maximum: 100;
     in-out property <int> value;
 
     callback changed(int);
 
-    min-height: 20px;
-    horizontal-stretch: 1;
-    vertical-stretch: 0;
+    private property <length> ring: Theme.u(28);
+    private property <length> travel: root.width - root.ring;
+    private property <bool> by_keyboard: false;
+    private property <float> fraction: root.maximum > root.minimum
+        ? (root.value - root.minimum) * 1.0 / (root.maximum - root.minimum)
+        : 0;
+
     forward-focus: focus_scope;
 
     accessible-role: slider;
     accessible-label: root.label;
-    accessible-enabled: root.enabled;
     accessible-value: "\{root.value}";
     accessible-value-minimum: root.minimum;
     accessible-value-maximum: root.maximum;
@@ -182,14 +304,7 @@ export component AppSlider {
         root.set_value(root.value - 1);
     }
 
-    property <float> fraction: root.maximum > root.minimum
-        ? (root.value - root.minimum) * 1.0 / (root.maximum - root.minimum)
-        : 0;
-
     function set_value(new_value: int) {
-        if (!root.enabled) {
-            return;
-        }
         if (Math.clamp(new_value, root.minimum, root.maximum) != root.value) {
             root.value = Math.clamp(new_value, root.minimum, root.maximum);
             root.changed(root.value);
@@ -197,12 +312,19 @@ export component AppSlider {
     }
 
     function set_from_position(position: length) {
-        root.set_value(root.minimum + Math.round(
-            (root.maximum - root.minimum) * Math.clamp(position / track.width, 0, 1)));
+        root.set_value(root.minimum + Math.round((root.maximum - root.minimum)
+            * Math.clamp((position - root.ring / 2) / root.travel, 0, 1)));
     }
 
     focus_scope := FocusScope {
-        enabled: root.enabled;
+        width: 100%;
+        height: 100%;
+
+        focus-gained(reason) => {
+            if (reason != FocusReason.window-activation) {
+                root.by_keyboard = reason == FocusReason.tab-navigation;
+            }
+        }
 
         key-pressed(event) => {
             if (event.text == Key.LeftArrow) {
@@ -217,35 +339,46 @@ export component AppSlider {
         }
 
         track := Rectangle {
+            x: 0px;
             y: (parent.height - self.height) / 2;
             width: parent.width;
-            height: 4px;
-            border-radius: 2px;
-            background: Theme.border;
+            height: Theme.u(4);
+            border-radius: self.height / 2;
+            background: Theme.line;
 
             Rectangle {
                 x: 0px;
                 y: 0px;
-                width: parent.width * root.fraction;
+                width: root.travel * root.fraction + root.ring / 2;
                 height: parent.height;
-                border-radius: 2px;
-                background: Theme.accent;
+                border-radius: parent.border-radius;
+                background: Theme.text_muted;
             }
         }
 
-        thumb := Rectangle {
-            x: track.width * root.fraction - self.width / 2;
+        Rectangle {
+            x: root.travel * root.fraction;
             y: (parent.height - self.height) / 2;
-            width: 14px;
-            height: 14px;
+            width: root.ring;
+            height: root.ring;
             border-radius: self.width / 2;
-            background: touch.pressed ? Theme.accent_bright : white;
-            border-width: focus_scope.has-focus ? 2px : 0px;
-            border-color: Theme.accent_bright;
+            background: Theme.bg;
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Theme.u(20);
+                height: Theme.u(20);
+                border-radius: self.width / 2;
+                background: Theme.text;
+                border-width: focus_scope.has-focus && root.by_keyboard ? 2px : 0px;
+                border-color: Theme.focus;
+            }
         }
 
         touch := TouchArea {
-            enabled: root.enabled;
+            width: 100%;
+            height: 100%;
             moved => {
                 root.set_from_position(self.mouse-x);
             }
@@ -256,5 +389,132 @@ export component AppSlider {
                 }
             }
         }
+    }
+}
+
+// The slider's value as a field to type in. Every valid edit applies, like
+// the slider. Emptying the field on the way to a new number does not count
+// as one, although deleting "50" passes through "5": while the field is
+// empty, the value is the one from before.
+export component NumberField inherits Rectangle {
+    in property <string> label;
+    in property <int> maximum: 100;
+    in-out property <int> value;
+
+    callback changed(int);
+
+    private property <int> value_before;
+
+    function show_value() {
+        input.text = root.value;
+    }
+
+    function set_value(new_value: int) {
+        if (new_value != root.value) {
+            root.value = new_value;
+            root.changed(new_value);
+        }
+    }
+
+    function finish() {
+        root.show_value();
+        root.value_before = root.value;
+    }
+
+    forward-focus: input;
+    border-radius: Theme.u(6);
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.focus : Theme.line;
+    background: Theme.raised;
+
+    init => {
+        root.show_value();
+    }
+    changed value => {
+        if (!input.has-focus) {
+            root.show_value();
+        }
+    }
+
+    input := TextInput {
+        x: Theme.u(4);
+        y: 0px;
+        width: parent.width - Theme.u(8);
+        height: 100%;
+        font-size: Theme.font_number;
+        font-weight: 600;
+        color: Theme.text;
+        selection-background-color: Theme.text_muted;
+        selection-foreground-color: Theme.on_fill;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        // Accepts digits only.
+        input-type: number;
+
+        accessible-role: spinbox;
+        accessible-label: root.label;
+        accessible-value: "\{root.value}";
+        accessible-value-minimum: 0;
+        accessible-value-maximum: root.maximum;
+
+        edited => {
+            if (self.text == "") {
+                // Right away: a click elsewhere uses the value before this
+                // field hears that it lost the focus.
+                root.set_value(root.value_before);
+                return;
+            }
+            if (self.text.to-float() > root.maximum) {
+                self.text = root.maximum;
+            }
+            root.set_value(self.text.to-float());
+        }
+        accepted => {
+            root.finish();
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                root.value_before = root.value;
+            } else {
+                root.finish();
+            }
+        }
+    }
+}
+
+// A ScrollView whose bar can be seen. The style's own is nearly the color of
+// the background; it stays underneath, because it is the one that drags.
+export component Scroller inherits Rectangle {
+    in-out property <length> content_height <=> view.content-height;
+
+    // Scroll just far enough to show the content from `top` down to
+    // `top + height`.
+    public function reveal(top: length, height: length) {
+        if (top < -view.content-y) {
+            view.content-y = -top;
+        } else if (top + height > root.height - view.content-y) {
+            view.content-y = root.height - top - height;
+        }
+    }
+
+    private property <length> track: root.height - 32px;
+    private property <length> hidden_height: view.content-height - root.height;
+
+    // Fills its parent by default. Saying so would clash with the minimum
+    // size it sets for itself.
+    view := ScrollView {
+        content-width: self.width;
+
+        @children
+    }
+
+    // 1px, not 0: rounding at fractional scales leaves a sliver.
+    if root.hidden_height > 1px: Rectangle {
+        x: parent.width - 8px;
+        y: 16px + (root.track - self.height) * (-view.content-y / root.hidden_height);
+        width: 4px;
+        height: Math.max(16px, root.track * (root.height / view.content-height));
+        border-radius: 2px;
+        background: Theme.line_strong;
     }
 }

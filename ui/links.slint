@@ -1,10 +1,15 @@
+import { Pressable, FocusBorder } from "controls.slint";
 import { Theme } from "theme.slint";
 
 export component ClickableLink {
     in property <string> text;
-    in property <length> font_size: Theme.font_emphasis;
-    in property <bool> italic: false;
+
     callback clicked();
+    callback tabbed_to();
+
+    width: label.preferred-width;
+    height: Theme.u(20);
+    forward-focus: pressable;
 
     // Slint's AccessibleRole has no link variant; button is the closest
     // behavior match.
@@ -14,25 +19,42 @@ export component ClickableLink {
         root.clicked();
     }
 
-    // Width hugs the label so the link never absorbs layout slack; height
-    // still fills the layout cell so the text stays vertically centered.
-    width: link-text.preferred-width;
-
-    link-text := Text {
+    label := Text {
+        x: 0px;
+        y: 0px;
+        height: 100%;
         text: root.text;
-        font-size: root.font_size;
-        font-italic: root.italic;
-        font-weight: 700;
-        color: Theme.accent;
-        horizontal-alignment: left;
+        font-size: Theme.font_body;
+        color: Theme.text;
         vertical-alignment: center;
     }
 
-    TouchArea {
-        x: link-text.x;
-        y: link-text.y;
-        width: link-text.preferred-width;
-        height: link-text.preferred-height;
-        clicked => { root.clicked(); }
+    // Text has no underline property.
+    Rectangle {
+        x: 0px;
+        y: Theme.u(18);
+        width: 100%;
+        height: 1px;
+        background: Theme.text;
+    }
+
+    pressable := Pressable {
+        width: 100%;
+        height: 100%;
+        clicked => {
+            root.clicked();
+        }
+        tabbed_to => {
+            root.tabbed_to();
+        }
+    }
+
+    // Outside the text, which fills the link's own box edge to edge.
+    if pressable.shows_focus: FocusBorder {
+        x: -Theme.u(5);
+        y: -Theme.u(3);
+        width: parent.width + Theme.u(10);
+        height: parent.height + Theme.u(6);
+        border-radius: Theme.u(4);
     }
 }

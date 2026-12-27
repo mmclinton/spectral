@@ -7,14 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- A "System default" switch, and `--system-default on|off` for `spectral enable`, decide whether the virtual mic becomes your system's default input. Turning it off gives the default back to the input you used before.
+- A "System Default Mic" switch, and `--system-default on|off` for `spectral enable`, decide whether the virtual mic becomes your system's default input. Turning it off gives the default back to the input you used before.
+- The voice threshold can be typed as a number, next to the slider.
+- Each setting you change while the virtual mic is on now shows the value it had, until you apply it.
+- "Copy diagnostic text" at the bottom of Help copies what a bug report needs at any time. It used to be available only while an error was showing.
 
 ### Changed
-- Enabling Spectral on a new install no longer takes over your system's default input: select the virtual mic in your application, or turn on "System default". If you already use Spectral, the switch starts on and nothing changes.
+- The window has been redesigned. A large On, Off or Reconnecting at the top says how the virtual mic is doing, next to the microphone that feeds it, with one button to turn it on or off. The settings are in two columns below, the voice test and the list of changes at the bottom, and everything fits the smallest window without scrolling. In a larger window the text is slightly larger.
+- The interface is now set in Ioskeley Mono, a monospaced font, in place of Iosevka Aile. It is still built in, so every install looks the same, and takes less than half the space.
+- A virtual mic name that is too long, or has a character that is not allowed, now stays in the field as you typed it. The window marks what is wrong and waits for you to fix it before the name can be used. Before, the character appeared for a moment and was then taken back.
+- "Refresh" now shows that it worked, also when the list of microphones is still the same.
+- Errors open in the window itself, with the full message and the diagnostic text, in place of the "Error" chip you had to click. "Dismiss" puts one away until it happens again.
+- The Help view opens inside the window, is much shorter and says what each setting does for you, without the signal-processing figures. Those are in docs/ARCHITECTURE.md.
+- The whole window can be used from the keyboard: Tab now also reaches the links and the microphone list, where the arrow keys choose. The focus border shows only when you use the keyboard.
+- Enabling Spectral on a new install no longer takes over your system's default input: select the virtual mic in your application, or turn on "System Default Mic". If you already use Spectral, the switch starts on and nothing changes.
 - Spectral now goes idle when no application is using the virtual mic: it stops processing, uses no CPU for audio, and lets go of your input device until something opens the mic again. The virtual mic stays available throughout and the status still reads Active. With WirePlumber 0.5, a Bluetooth headset is no longer held in its lower-quality call mode for as long as Spectral is on; it switches when an application starts using the mic, which can take a moment.
 
 ### Fixed
-- Clicking Enable or Apply no longer overwrites settings you did not touch in the window. A window that opened before it could reach the background daemon used to reset your microphone's name, threshold and switches to their defaults, and one left open undid anything changed with `spectral enable` since. The window now shows the daemon's settings, except where you have an edit of your own that is not applied yet.
+- Refreshing the list while the microphone in use is unplugged no longer counts as an unsaved change that cannot be applied.
+- "Cannot reach the daemon" leaves the window once the daemon answers again.
+- Turning the virtual mic on, or clicking Apply, no longer overwrites settings you did not touch in the window. A window that opened before it could reach the background daemon used to reset your microphone's name, threshold and switches to their defaults, and one left open undid anything changed with `spectral enable` since. The window now shows the daemon's settings, except where you have an edit of your own that is not applied yet.
 - The NixOS module installs Spectral whether or not the flake's overlay is applied. Before, without the overlay it installed nixpkgs' unrelated Spectral typeface instead, with no error.
 - After an update, opening Spectral or running `spectral enable` replaces a background daemon still running the previous version, and the window turns the virtual mic back on if it was on. Before, the old daemon kept running until it was stopped or the session ended, and a daemon replaced for being too old came back with the mic off.
 - Plugging an input device back in no longer lets a faint trace of the sound from before it was unplugged into the first moments of the new audio. Auto level also keeps the gain it had settled on, where it used to climb back up from nothing.

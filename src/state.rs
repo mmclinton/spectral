@@ -44,7 +44,7 @@ pub enum Status {
     Active,
     /// Staged-but-unapplied settings over a running mic. No component
     /// produces it: the daemon reports only Active and Inactive, and the GUI
-    /// shows staged edits as footer chips. It is part of the IPC wire
+    /// lists staged edits in its footer. It is part of the IPC wire
     /// vocabulary, whose spelling the wire tests in `ipc.rs` pin.
     Pending,
 }
@@ -126,11 +126,14 @@ pub const MIC_NAME_MAX_LEN: usize = 20;
 /// that passes the character test has byte length equal to char count, and
 /// an oversized paste is rejected without decoding it end-to-end.
 pub fn is_valid_mic_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MIC_NAME_MAX_LEN
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    !name.is_empty() && name.len() <= MIC_NAME_MAX_LEN && has_valid_mic_name_characters(name)
+}
+
+/// The part of [`is_valid_mic_name`] about characters, for the window to
+/// say which of the rules a name breaks.
+pub fn has_valid_mic_name_characters(name: &str) -> bool {
+    name.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// The rule [`is_valid_mic_name`] enforces, in the words shown to the user.
@@ -138,7 +141,8 @@ pub fn is_valid_mic_name(name: &str) -> bool {
 /// Only the length is derived. The character class is prose, so relaxing
 /// the byte test above means editing this string in the same change — it
 /// sits here, one screen away, so that the edit is hard to miss rather
-/// than scattered across the CLI, the daemon and the pipeline.
+/// than scattered across the CLI, the daemon and the pipeline. The window
+/// words it for people, in `ui/`.
 pub fn mic_name_rule() -> String {
     format!("only [A-Za-z0-9_-] allowed, 1-{MIC_NAME_MAX_LEN} chars")
 }

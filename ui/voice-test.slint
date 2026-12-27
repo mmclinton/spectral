@@ -1,0 +1,339 @@
+// Records a capped voice sample and plays it back as the mic heard it and as
+// other apps would. Every state renders inside the same boxes, so nothing
+// moves between recording, playing and resting.
+
+import { AppButton, FocusBorder, Pressable, TextLine } from "controls.slint";
+import { PlayStopIcon } from "icons.slint";
+import { Theme } from "theme.slint";
+
+component FileRow inherits Rectangle {
+    in property <string> name;
+    in property <string> about;
+    in property <bool> shows_about;
+    in property <bool> enabled;
+    in property <bool> playing;
+    in property <string> play_label;
+    in property <string> stop_label;
+
+    callback toggled();
+
+    height: Theme.u(32);
+    forward-focus: pressable;
+    border-radius: Theme.u(6);
+    border-width: 1px;
+    border-color: Theme.line;
+    background: root.playing ? Theme.line : pressable.has_hover ? Theme.raised : Theme.panel;
+
+    accessible-role: button;
+    accessible-label: root.playing ? root.stop_label : root.play_label;
+    accessible-description: root.name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.toggled();
+        }
+    }
+
+    Rectangle {
+        x: Theme.u(4);
+        y: Theme.u(4);
+        width: Theme.u(24);
+        height: Theme.u(24);
+        border-radius: Theme.u(5);
+        border-width: root.enabled ? 0px : 1px;
+        border-color: Theme.line_strong;
+        background: root.enabled ? Theme.text : transparent;
+
+        PlayStopIcon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Theme.u(19);
+            height: Theme.u(19);
+            playing: root.playing;
+            color: root.enabled ? Theme.on_fill : Theme.line_strong;
+        }
+    }
+
+    file_name := TextLine {
+        x: Theme.u(40);
+        y: Theme.u(6);
+        height: Theme.u(20);
+        text: root.name;
+        font-size: Theme.font_label;
+        font-weight: 500;
+        color: root.enabled ? Theme.text : Theme.text_muted;
+    }
+
+    if root.enabled: Rectangle {
+        x: file_name.x;
+        y: file_name.y + Theme.u(18);
+        width: file_name.preferred-width;
+        height: 1px;
+        background: Theme.text;
+    }
+
+    if root.shows_about: TextLine {
+        x: parent.width - self.preferred-width - Theme.u(13);
+        y: 0px;
+        height: 100%;
+        text: root.playing ? "Playing" : root.about;
+        font-size: Theme.font_small;
+        color: root.playing ? Theme.text : Theme.text_muted;
+    }
+
+    pressable := Pressable {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        clicked => {
+            root.toggled();
+        }
+    }
+
+    if pressable.shows_focus: FocusBorder {
+        width: 100%;
+        height: 100%;
+        border-radius: root.border-radius;
+    }
+}
+
+// One recording becoming two files. The branches end at the middles of the
+// two rows beside it.
+component Fork inherits Rectangle {
+    in property <color> stem;
+    in property <color> upper;
+    in property <color> lower;
+
+    private property <length> stroke: Theme.u(3);
+    private property <length> bar_x: Theme.u(26);
+    private property <length> bar_end: root.bar_x + root.stroke;
+    private property <length> upper_y: (Theme.u(32) - root.stroke) / 2;
+    private property <length> lower_y: Theme.u(36) + root.upper_y;
+    private property <length> stem_y: (root.upper_y + root.lower_y) / 2;
+    private property <length> middle: root.stem_y + root.stroke / 2;
+
+    height: Theme.u(68);
+
+    Rectangle {
+        x: root.bar_x;
+        y: root.upper_y;
+        width: root.stroke;
+        height: root.middle - self.y;
+        background: root.upper;
+    }
+
+    Rectangle {
+        x: root.bar_x;
+        y: root.middle;
+        width: root.stroke;
+        height: root.lower_y + root.stroke - self.y;
+        background: root.lower;
+    }
+
+    Rectangle {
+        x: root.bar_x;
+        y: root.upper_y;
+        width: parent.width - Theme.u(32);
+        height: root.stroke;
+        background: root.upper;
+    }
+
+    Rectangle {
+        x: root.bar_x;
+        y: root.lower_y;
+        width: parent.width - Theme.u(32);
+        height: root.stroke;
+        background: root.lower;
+    }
+
+    // Last, so that it covers the joint.
+    Rectangle {
+        x: Theme.u(6);
+        y: root.stem_y;
+        width: root.bar_end - self.x;
+        height: root.stroke;
+        background: root.stem;
+    }
+}
+
+export component VoiceTest inherits Rectangle {
+    in property <bool> compact;
+    // Where the settings column starts, which the file rows line up with.
+    in property <length> column_x;
+    in property <bool> mic_enabled;
+    in property <bool> reconnecting;
+    in property <bool> has_changes;
+    in-out property <bool> is_recording;
+    in-out property <bool> has_recording;
+    in-out property <bool> is_playing_original;
+    in-out property <bool> is_playing_filtered;
+    // Counts up, in seconds.
+    in-out property <int> recording_countdown;
+
+    callback start_recording();
+    callback stop_recording();
+    callback play_original();
+    callback stop_original();
+    callback play_filtered();
+    callback stop_filtered();
+
+    private property <bool> is_playing: root.is_playing_original || root.is_playing_filtered;
+    private property <bool> can_play: root.has_recording && !root.is_recording;
+    private property <length> files_x: root.compact ? Theme.u(406) : root.column_x;
+    private property <color> fork_rest: root.can_play && !root.is_playing ? Theme.text_muted : Theme.line_strong;
+
+    function stop_playback() {
+        if (root.is_playing_original) {
+            root.is_playing_original = false;
+            root.stop_original();
+        }
+        if (root.is_playing_filtered) {
+            root.is_playing_filtered = false;
+            root.stop_filtered();
+        }
+    }
+
+    function toggle_original() {
+        if (root.is_playing_original) {
+            root.is_playing_original = false;
+            root.stop_original();
+        } else {
+            root.stop_playback();
+            root.is_playing_original = true;
+            root.play_original();
+        }
+    }
+
+    function toggle_filtered() {
+        if (root.is_playing_filtered) {
+            root.is_playing_filtered = false;
+            root.stop_filtered();
+        } else {
+            root.stop_playback();
+            root.is_playing_filtered = true;
+            root.play_filtered();
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    TextLine {
+        x: Theme.u(28);
+        y: Theme.u(22);
+        height: Theme.u(24);
+        text: "Voice Test";
+        font-size: Theme.font_heading;
+        font-weight: 600;
+    }
+
+    TextLine {
+        visible: !root.is_recording;
+        x: Theme.u(28);
+        y: Theme.u(46);
+        height: Theme.u(22);
+        text: !root.mic_enabled ? "Turn on to record"
+            : root.reconnecting ? "Waiting for the mic"
+            : root.has_changes ? "Uses applied settings"
+            : root.has_recording ? "One take, two files"
+            : "Up to 15 seconds";
+        color: Theme.text_muted;
+    }
+
+    elapsed := TextLine {
+        visible: root.is_recording;
+        x: Theme.u(28);
+        y: Theme.u(46);
+        height: Theme.u(22);
+        text: "0:" + (root.recording_countdown < 10 ? "0" : "") + root.recording_countdown;
+        font-size: Theme.font_label;
+        font-weight: 500;
+    }
+
+    TextLine {
+        visible: root.is_recording;
+        x: elapsed.x + elapsed.preferred-width;
+        y: Theme.u(46);
+        height: Theme.u(22);
+        text: " / 0:15";
+        font-size: Theme.font_label;
+        color: Theme.text_muted;
+    }
+
+    AppButton {
+        x: fork.x - self.width;
+        y: Theme.u(23);
+        width: root.compact ? Theme.u(144) : Theme.u(150);
+        height: Theme.u(44);
+        text: root.is_recording ? "Stop" : root.has_recording ? "Record again" : "Record";
+        font_size: Theme.font_label;
+        has_dot: true;
+        filled: root.is_recording;
+        strong: true;
+        fill: root.is_recording ? Theme.alert_fill : Theme.panel;
+        label_color: Theme.text;
+        dot_color: root.is_recording ? Theme.text : Theme.alert;
+        // Stop must stay reachable when the mic goes away mid-recording:
+        // another client can turn it off, or its device can be unplugged.
+        enabled: root.is_recording || (root.mic_enabled && !root.reconnecting);
+        clicked => {
+            root.stop_playback();
+            root.is_recording = !root.is_recording;
+
+            if (root.is_recording) {
+                root.recording_countdown = 0;
+                root.has_recording = false;
+                root.start_recording();
+            } else {
+                root.has_recording = true;
+                root.stop_recording();
+            }
+        }
+    }
+
+    fork := Fork {
+        x: root.files_x - self.width;
+        y: Theme.u(11);
+        width: root.compact ? Theme.u(48) : Theme.u(54);
+        stem: root.is_recording ? Theme.alert : root.is_playing ? Theme.text : root.fork_rest;
+        upper: root.is_playing_original ? Theme.text : root.fork_rest;
+        lower: root.is_playing_filtered ? Theme.text : root.fork_rest;
+    }
+
+    FileRow {
+        x: root.files_x;
+        y: Theme.u(11);
+        width: parent.width - Theme.u(28) - self.x;
+        name: "original_output.wav";
+        about: "What your mic heard";
+        shows_about: !root.compact;
+        enabled: root.can_play;
+        playing: root.is_playing_original;
+        play_label: "Play original recording";
+        stop_label: "Stop original playback";
+        toggled => {
+            root.toggle_original();
+        }
+    }
+
+    FileRow {
+        x: root.files_x;
+        y: Theme.u(47);
+        width: parent.width - Theme.u(28) - self.x;
+        name: "filtered_output.wav";
+        about: "What other apps hear";
+        shows_about: !root.compact;
+        enabled: root.can_play;
+        playing: root.is_playing_filtered;
+        play_label: "Play filtered recording";
+        stop_label: "Stop filtered playback";
+        toggled => {
+            root.toggle_filtered();
+        }
+    }
+}

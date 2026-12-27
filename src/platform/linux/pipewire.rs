@@ -88,7 +88,7 @@ const MAX_QUANTUM: usize = 8192;
 ///
 /// Thirty rather than twenty seconds because the two failure modes are not
 /// symmetric: overshooting leaves a silent mic the user can end with
-/// Disable and which the error chip is already explaining, while
+/// Disable and which the clients already report as reconnecting, while
 /// undershooting is exactly the friction this window exists to remove. A
 /// Bluetooth microphone re-pairing routinely takes longer than twenty
 /// seconds, and so does a laptop resume.
@@ -678,7 +678,7 @@ fn connect_capture_stream<'c>(
         // unplugged interface, suspended device, a Bluetooth mic dropping —
         // makes WirePlumber relink the stream to whatever the default source now
         // is, and the virtual mic keeps denoising a microphone the user
-        // never chose, with `failure` empty and the pill still Active.
+        // never chose, with `failure` empty and the status still Active.
         //
         // `dont-reconnect` stops the move but reports nothing: the policy
         // takes an early exit for an item that was already linked, which
