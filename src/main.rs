@@ -2386,6 +2386,27 @@ mod tests {
             }
         }
 
+        #[test]
+        fn leading_zeros_stay_inside_the_threshold_field() {
+            let (ui, window) = open();
+            offscreen::draw(&window);
+            offscreen::click(&window, 878.0, 146.0);
+            let beside = || {
+                let frame = draw_rgb(&window);
+                let rows = (127..165).map(|y| y * 920);
+                // Up to and including the border of the field.
+                rows.flat_map(|row| frame[row + 780..row + 830].to_vec())
+                    .collect::<Vec<Rgb>>()
+            };
+            let before = beside();
+            offscreen::press(&window, Key::Home);
+            for _ in 0..12 {
+                offscreen::press(&window, '0');
+            }
+            assert!(beside() == before);
+            assert_eq!(ui.get_slider_value(), 50);
+        }
+
         /// Apply and Reset turn themselves off when they work.
         #[test]
         fn a_button_that_turned_itself_off_gives_up_its_focus_border() {

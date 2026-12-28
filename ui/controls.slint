@@ -472,48 +472,58 @@ export component NumberField inherits Rectangle {
         color: Theme.text_muted;
     }
 
-    input := TextInput {
-        // Aligned to the right by its position. `horizontal-alignment` would
-        // leave no room for the cursor after the last digit, and cut it off.
-        x: unit_label.x - self.preferred-width;
+    // Leading zeros can make the text longer than the field.
+    Rectangle {
+        x: 2px;
         y: 0px;
-        width: self.preferred-width + self.text-cursor-width;
+        width: unit_label.x + input.text-cursor-width - self.x;
         height: 100%;
-        font-size: Theme.font_number;
-        font-weight: 600;
-        color: Theme.text;
-        selection-background-color: Theme.text_muted;
-        selection-foreground-color: Theme.on_fill;
-        vertical-alignment: center;
-        // Accepts digits only.
-        input-type: number;
+        clip: true;
 
-        accessible-role: spinbox;
-        accessible-label: root.label;
-        accessible-value: "\{root.value}";
-        accessible-value-minimum: 0;
-        accessible-value-maximum: root.maximum;
+        input := TextInput {
+            // Aligned to the right by its position. `horizontal-alignment`
+            // would leave no room for the cursor after the last digit, and
+            // cut it off.
+            x: parent.width - self.width;
+            y: 0px;
+            width: self.preferred-width + self.text-cursor-width;
+            height: 100%;
+            font-size: Theme.font_number;
+            font-weight: 600;
+            color: Theme.text;
+            selection-background-color: Theme.text_muted;
+            selection-foreground-color: Theme.on_fill;
+            vertical-alignment: center;
+            // Accepts digits only.
+            input-type: number;
 
-        edited => {
-            if (self.text == "") {
-                // Right away: a click elsewhere uses the value before this
-                // field hears that it lost the focus.
-                root.set_value(root.value_before);
-                return;
+            accessible-role: spinbox;
+            accessible-label: root.label;
+            accessible-value: "\{root.value}";
+            accessible-value-minimum: 0;
+            accessible-value-maximum: root.maximum;
+
+            edited => {
+                if (self.text == "") {
+                    // Right away: a click elsewhere uses the value before this
+                    // field hears that it lost the focus.
+                    root.set_value(root.value_before);
+                    return;
+                }
+                if (self.text.to-float() > root.maximum) {
+                    self.text = root.maximum;
+                }
+                root.set_value(self.text.to-float());
             }
-            if (self.text.to-float() > root.maximum) {
-                self.text = root.maximum;
-            }
-            root.set_value(self.text.to-float());
-        }
-        accepted => {
-            root.finish();
-        }
-        changed has-focus => {
-            if (self.has-focus) {
-                root.value_before = root.value;
-            } else {
+            accepted => {
                 root.finish();
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    root.value_before = root.value;
+                } else {
+                    root.finish();
+                }
             }
         }
     }
