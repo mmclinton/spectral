@@ -4,6 +4,45 @@
 import { AppButton, SwitchRow, TextLine } from "controls.slint";
 import { Theme } from "theme.slint";
 
+// A count over its limit. Upright, because the room beside the name is short.
+component Fraction inherits Rectangle {
+    in property <int> count;
+    in property <int> limit;
+    in property <color> ink;
+
+    width: Math.max(upper.preferred-width, lower.preferred-width);
+
+    upper := TextLine {
+        x: 0px;
+        y: bar.y - Theme.u(16);
+        width: 100%;
+        height: Theme.u(16);
+        text: root.count;
+        font-size: Theme.font_small;
+        color: root.ink;
+        horizontal-alignment: center;
+    }
+
+    bar := Rectangle {
+        x: 0px;
+        y: Math.round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 100%;
+        height: 1px;
+        background: root.ink;
+    }
+
+    lower := TextLine {
+        x: 0px;
+        y: bar.y + bar.height;
+        width: 100%;
+        height: Theme.u(16);
+        text: root.limit;
+        font-size: Theme.font_small;
+        color: root.ink;
+        horizontal-alignment: center;
+    }
+}
+
 export component SettingsColumn inherits Rectangle {
     in property <string> default_mic_name;
     in property <int> mic_name_max;
@@ -63,7 +102,7 @@ export component SettingsColumn inherits Rectangle {
         visible: root.was_mic_name != "" && !root.name_has_bad_characters;
         x: title.preferred-width + Theme.u(8);
         y: Theme.u(23);
-        width: Math.min(self.preferred-width, count.x - Theme.u(12) - self.x);
+        width: Math.min(self.preferred-width, parent.width - self.x);
         height: Theme.u(20);
         text: "Was " + root.was_mic_name;
         font-size: Theme.font_small;
@@ -76,21 +115,12 @@ export component SettingsColumn inherits Rectangle {
         private property <length> taken: (was.visible ? was.x + was.width : title.preferred-width) + Theme.u(14);
 
         visible: self.x >= self.taken;
-        x: count.x - self.preferred-width - Theme.u(14);
+        x: parent.width - self.preferred-width;
         y: Theme.u(23);
         height: Theme.u(20);
         text: root.mic_name_text == "" ? "Enter a name." : "Letters, digits, - and _";
         font-size: Theme.font_small;
         color: root.name_has_bad_characters ? Theme.alert : Theme.text_muted;
-    }
-
-    count := TextLine {
-        x: parent.width - self.preferred-width;
-        y: Theme.u(23);
-        height: Theme.u(20);
-        text: "\{root.mic_name_text.character-count} / \{root.mic_name_max}";
-        font-size: Theme.font_small;
-        color: root.name_too_long ? Theme.alert : Theme.text_muted;
     }
 
     Rectangle {
@@ -105,12 +135,21 @@ export component SettingsColumn inherits Rectangle {
             : Theme.line;
         background: Theme.raised;
 
-        // The clip cuts a scrolled name off at the text padding, not at the
-        // border.
+        count := Fraction {
+            x: parent.width - self.width - Theme.u(12) - 1px;
+            y: 0px;
+            height: 100%;
+            count: root.mic_name_text.character-count;
+            limit: root.mic_name_max;
+            ink: root.name_too_long ? Theme.alert : Theme.text_muted;
+        }
+
+        // The clip cuts a scrolled name off at the text padding, and before
+        // it reaches the count.
         Rectangle {
             x: Theme.u(12) + 1px;
             y: 2px;
-            width: parent.width - 2 * self.x;
+            width: count.x - Theme.u(12) - self.x;
             height: parent.height - 4px;
             clip: true;
 

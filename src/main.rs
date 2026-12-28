@@ -2227,6 +2227,33 @@ mod tests {
             }
         }
 
+        #[test]
+        fn a_long_name_scrolls_and_stops_short_of_its_counter() {
+            const FIELD: Rgb = [0x20, 0x20, 0x20];
+
+            for (width, height, right_edge) in [(920, 760, 819), (720, 680, 619)] {
+                let (ui, window) = open();
+                window.set_size(slint::PhysicalSize::new(width, height));
+                offscreen::draw(&window);
+                offscreen::click(&window, right_edge as f32 - 100.0, NAME_FIELD.1);
+                for _ in 0..40 {
+                    offscreen::press(&window, 'x');
+                }
+                assert_eq!(ui.get_mic_name_text().len(), 52);
+
+                let frame = draw_rgb(&window);
+                let column = |x: usize| (288..322).map(move |y| y * width as usize + x);
+                let is_clear = |x: usize| column(x).all(|i| frame[i] == FIELD);
+                let counter = right_edge - 30..right_edge - 12;
+                assert!(counter.clone().any(|x| column(x).any(|i| frame[i] == RED)));
+                assert!(
+                    (counter.start - 8..counter.start).all(is_clear),
+                    "at {width}"
+                );
+                assert!((counter.start - 40..counter.start - 8).any(|x| !is_clear(x)));
+            }
+        }
+
         /// The stem is what comes from the mic, and each branch is a file.
         #[test]
         fn the_voice_test_tree_lights_up_where_there_is_sound_to_record_or_hear() {
