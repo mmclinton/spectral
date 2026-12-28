@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - A "System Default Mic" switch, and `--system-default on|off` for `spectral enable`, decide whether the virtual mic becomes your system's default input. Turning it off gives the default back to the input you used before.
-- `spectral status` has a new line, `in use`, that says whether anything has the virtual mic open or it is idle.
+- `spectral status` and the diagnostic text have a new line, `in use`, that says whether anything has the virtual mic open.
 - The voice threshold can be typed as a number, next to the slider.
 - Each setting you change while the virtual mic is on now shows the value it had, until you apply it.
 - "Copy diagnostic text" at the bottom of Help copies what a bug report needs at any time. It used to be available only while an error was showing.
