@@ -2374,6 +2374,18 @@ mod tests {
             }
         }
 
+        #[test]
+        fn a_double_click_anywhere_in_the_threshold_field_selects_the_number() {
+            for x in [835.0, 860.0, 878.0] {
+                let (ui, window) = open();
+                offscreen::draw(&window);
+                offscreen::click(&window, x, 146.0);
+                offscreen::click(&window, x, 146.0);
+                offscreen::press(&window, '7');
+                assert_eq!(ui.get_slider_value(), 7, "from {x}");
+            }
+        }
+
         /// Apply and Reset turn themselves off when they work.
         #[test]
         fn a_button_that_turned_itself_off_gives_up_its_focus_border() {

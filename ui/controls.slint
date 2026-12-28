@@ -457,6 +457,9 @@ export component NumberField inherits Rectangle {
             input.focus();
             input.set-selection-offsets(input.text.character-count, input.text.character-count);
         }
+        double-clicked => {
+            input.select-all();
+        }
     }
 
     unit_label := TextLine {
