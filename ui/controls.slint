@@ -194,7 +194,7 @@ component SwitchTrack inherits Rectangle {
 }
 
 // A switch with its label and a plain-language hint. The whole row toggles.
-// A screen reader gets the hint also where there is no room to show it.
+// A screen reader gets the hint even where the row does not show it.
 export component SwitchRow inherits Rectangle {
     in property <string> label;
     in property <string> hint;

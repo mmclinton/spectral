@@ -2162,8 +2162,8 @@ mod tests {
             pixels.iter().map(|p| [p.red, p.green, p.blue]).collect()
         }
 
-        /// Calls `check` for each state with the color of its large word, and
-        /// with everything on screen that takes this color.
+        /// Calls `check` for each state with the color of its large word, in a
+        /// window that shows everything that takes this color.
         fn in_every_state(check: impl Fn(&MainWindow, &Rc<MinimalSoftwareWindow>, &str, Rgb)) {
             for (state, color) in [
                 ("Off", TEXT),

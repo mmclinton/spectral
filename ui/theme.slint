@@ -1,6 +1,7 @@
 // Shared design tokens for the control panel. Widgets read colors and sizes
 // from here rather than repeating literals.
 
+// The mic is off in both `off` and `error`; `error` has a message showing.
 export enum MicState { off, on, reconnecting, error }
 
 export global Theme {
@@ -37,8 +38,8 @@ export global Theme {
     // Below the contrast text needs: for the labels of disabled buttons only.
     out property <color> text_disabled: #727272;
 
-    // Color carries state and nothing else. The controls are gray while the
-    // mic is off, and what it runs with takes the color of its state.
+    // Color carries state and nothing else. What the mic runs with takes the
+    // color of its state, and is gray in the `off` state.
     out property <color> on: #90A959;
     out property <color> changed: #F4BF75;
     out property <color> reconnecting: #FFA557;
@@ -48,10 +49,11 @@ export global Theme {
         : self.mic_state == MicState.reconnecting ? self.reconnecting
         : self.mic_state == MicState.error ? self.alert
         : self.text;
-    // Labels and icons on a green, yellow or light fill.
+    // Labels, icons and switch circles on a light or colored fill. On
+    // `alert_fill` they are `text`.
     out property <color> on_fill: #151515;
 
-    // The color of the state, or `rest` while the mic is off.
+    // The color of the state, or `rest` in the `off` state.
     pure public function state_or(rest: color) -> color {
         return self.mic_state == MicState.off ? rest : self.state;
     }

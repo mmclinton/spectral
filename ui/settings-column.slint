@@ -4,7 +4,8 @@
 import { AppButton, SwitchRow, TextLine } from "controls.slint";
 import { Theme } from "theme.slint";
 
-// A count over its limit. Upright, because the room beside the name is short.
+// A count and its limit, stacked like a fraction because the room beside the
+// name is short.
 component Fraction inherits Rectangle {
     in property <int> count;
     in property <int> limit;
@@ -119,7 +120,8 @@ export component SettingsColumn inherits Rectangle {
     }
 
     // Gives way to the title and the marker when they leave no room for it.
-    // In a short window it shows only when a rule is broken.
+    // In a short window it shows only to say what is wrong with the name. The
+    // count does that for one that is too long.
     TextLine {
         private property <length> taken: (was.visible ? was.x + was.width : title.preferred-width) + Theme.u(14);
 
@@ -176,6 +178,8 @@ export component SettingsColumn inherits Rectangle {
                 vertical-alignment: center;
 
                 accessible-role: text-input;
+                // Not the title above, which is for the whole column: a screen
+                // reader meets the field on its own.
                 accessible-label: "Virtual Mic Name";
                 accessible-description: "Letters, digits, - and _, up to \{root.mic_name_max}";
                 accessible-value: self.text;
@@ -203,7 +207,7 @@ export component SettingsColumn inherits Rectangle {
             }
         }
 
-        // The padding belongs to the field too.
+        // The padding and the count belong to the field too.
         TouchArea {
             width: 100%;
             height: 100%;
