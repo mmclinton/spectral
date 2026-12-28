@@ -1823,8 +1823,8 @@ mod tests {
     mod main_window {
         use super::super::*;
         use super::{applied, device, offscreen};
-        use slint::platform::Key;
         use slint::platform::software_renderer::MinimalSoftwareWindow;
+        use slint::platform::{Key, WindowEvent};
         use std::cell::Cell;
         use std::ops::Range;
 
@@ -2263,6 +2263,24 @@ mod tests {
                 offscreen::press(window, Key::Tab);
                 assert!(slider() != before, "{state}");
             });
+        }
+
+        #[test]
+        fn a_click_beside_the_threshold_number_puts_the_cursor_after_it() {
+            for x in [835.0, 878.0] {
+                let (ui, window) = open();
+                window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+                offscreen::draw(&window);
+                offscreen::click(&window, x, 146.0);
+                let frame = draw_rgb(&window);
+                // Taller than any digit.
+                let is_cursor = |&x: &usize| (138..155).all(|y| frame[y * 920 + x] == TEXT);
+                let cursor = (832..888).find(is_cursor);
+                assert!(cursor.is_some_and(|x| x > 865), "{cursor:?} from {x}");
+
+                offscreen::press(&window, Key::Backspace);
+                assert_eq!(ui.get_slider_value(), 5, "from {x}");
+            }
         }
 
         /// Apply and Reset turn themselves off when they work.
