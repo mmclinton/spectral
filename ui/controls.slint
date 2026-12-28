@@ -178,11 +178,16 @@ component SwitchTrack inherits Rectangle {
     border-color: Theme.line_strong;
     background: root.checked ? Theme.text_muted : Theme.raised;
 
+    // Leaves the same clear gap around the circle with and without a border,
+    // because a wider one makes the circle look smaller. At a fractional
+    // display scale the two can still differ by a pixel.
+    private property <length> inset: Math.round((Theme.u(4) - 1px + root.border-width) / 1phx) * 1phx;
+
     Rectangle {
-        x: root.checked ? parent.width - self.width - Theme.u(4) : Theme.u(4);
-        y: (parent.height - self.height) / 2;
-        width: Theme.u(16);
-        height: Theme.u(16);
+        x: root.checked ? parent.width - self.width - root.inset : root.inset;
+        y: root.inset;
+        width: self.height;
+        height: parent.height - 2 * root.inset;
         border-radius: self.width / 2;
         background: root.checked ? Theme.on_fill : Theme.text_muted;
         animate x { duration: 150ms; easing: ease-in-out; }
@@ -282,7 +287,8 @@ export component AppSlider {
 
     callback changed(int);
 
-    private property <length> ring: Theme.u(28);
+    // Built outward from the line, which keeps the handle level with it.
+    private property <length> ring: Theme.u(4) + 2 * Math.round(Theme.u(12) / 1phx) * 1phx;
     private property <length> travel: root.width - root.ring;
     private property <bool> by_keyboard: false;
     private property <float> fraction: root.maximum > root.minimum
@@ -365,10 +371,10 @@ export component AppSlider {
             background: Theme.bg;
 
             Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: Theme.u(20);
-                height: Theme.u(20);
+                x: Math.round(Theme.u(4) / 1phx) * 1phx;
+                y: self.x;
+                width: parent.width - 2 * self.x;
+                height: parent.height - 2 * self.y;
                 border-radius: self.width / 2;
                 background: Theme.text;
                 border-width: focus_scope.has-focus && root.by_keyboard ? 2px : 0px;

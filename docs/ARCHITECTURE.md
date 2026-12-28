@@ -117,7 +117,7 @@ The threshold maps to a voice-confidence cutoff through `vad_cutoff`: 0 disables
 
 ### Idling
 
-The pipeline runs only while something reads the virtual mic. With no listener, PipeWire stops both streams, the mic node and the input device, and the daemon uses no CPU for audio. A few seconds later WirePlumber suspends the device, which closes it. The mic stays in the graph and wakes when an application opens it. "Active" therefore means available, not running. What counts is an open stream, not sound: an application that keeps the mic open while muted keeps the pipeline running.
+The pipeline runs only while something reads the virtual mic. With no listener, PipeWire stops both streams, the mic node and the input device, and the daemon uses no CPU for audio. A few seconds later WirePlumber suspends the device, which closes it. The mic stays in the graph and wakes when an application opens it. "Active" therefore means available, not running. What counts is an open stream, not sound: an application that keeps the mic open while muted keeps the pipeline running. The feed stream streams only while something reads the mic, and `DaemonState::in_use` carries that to `spectral status`.
 
 Two node properties do this, and `LINK_GROUP` in `pipewire.rs` documents how each fails when it is missing. `node.passive` on both streams lets PipeWire stop them. A `node.link-group` shared by the streams and the mic node tells PipeWire and WirePlumber that the three belong together, which they cannot see for themselves because the audio crosses from capture to feed inside the daemon.
 

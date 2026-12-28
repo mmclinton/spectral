@@ -600,6 +600,7 @@ fn run_app() -> Result<(), Box<dyn Error>> {
                     auto_level: false,
                     system_default: false,
                     capture_detached: false,
+                    in_use: None,
                     is_recording: false,
                     is_playing_original: false,
                     is_playing_filtered: false,
@@ -1771,6 +1772,7 @@ mod tests {
             // Already set when another test on this thread installed it first.
             slint::platform::set_platform(Box::new(OffscreenPlatform)).ok();
             let window = WINDOW.with(|w| w.clone());
+            window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
             window.set_size(PhysicalSize::new(width, height));
             window
         }
@@ -2042,6 +2044,7 @@ mod tests {
                 auto_level: false,
                 system_default: false,
                 capture_detached: false,
+                in_use: None,
                 is_recording: false,
                 is_playing_original: false,
                 is_playing_filtered: false,
@@ -2472,6 +2475,251 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// That the circle in a switch, in the microphone list and on the slider
+    /// sits in the middle of what surrounds it.
+    ///
+    /// Each length is rounded to whole pixels on its own as the interface
+    /// grows, so a circle and its surround can end up an odd number of
+    /// pixels apart. No position centers it then, and the markup looks right
+    /// all the same.
+    mod circle_centering {
+        use super::offscreen;
+        use slint::platform::WindowEvent;
+        use slint::platform::software_renderer::PremultipliedRgbaColor;
+        use slint::{ComponentHandle, PhysicalSize};
+        use std::ops::Range;
+
+        slint::slint! {
+            import { AppSlider, SwitchRow } from "../ui/controls.slint";
+            import { SourcePanel } from "../ui/source-panel.slint";
+            import { Theme } from "../ui/theme.slint";
+            import "../ui/fonts/IoskeleyMonoNL-Regular.ttf";
+            import "../ui/fonts/IoskeleyMonoNL-Medium.ttf";
+            import "../ui/fonts/IoskeleyMonoNL-SemiBold.ttf";
+
+            export { Theme }
+
+            export component CirclesUnderTest inherits Window {
+                // The right-hand column of the window can start on half a
+                // pixel.
+                in property <length> left;
+
+                default-font-family: "Ioskeley Mono NL";
+                width: 400px;
+                height: 400px;
+                // Drawn by none of the controls, so it ends every gap.
+                background: #000000;
+
+                SwitchRow {
+                    x: root.left;
+                    y: 0px;
+                    width: 300px;
+                    height: Theme.u(58);
+                    label: "On";
+                    checked: true;
+                }
+
+                SwitchRow {
+                    x: root.left;
+                    y: 80px;
+                    width: 300px;
+                    height: Theme.u(58);
+                    label: "Off";
+                }
+
+                AppSlider {
+                    x: root.left;
+                    y: 160px;
+                    width: 300px;
+                    height: Theme.u(28);
+                    value: 50;
+                }
+
+                SourcePanel {
+                    x: root.left;
+                    y: 200px;
+                    width: 300px;
+                    height: 200px;
+                    devices: [{ name: "Desk" }];
+                    current_index: 0;
+                }
+            }
+        }
+
+        const SIZE: f32 = 400.0;
+
+        /// What was drawn on a display of the scale `display`.
+        struct Frame {
+            pixels: Vec<PremultipliedRgbaColor>,
+            width: usize,
+            display: f32,
+        }
+
+        impl Frame {
+            /// All colors here are grays, so one channel tells them apart.
+            fn at(&self, x: usize, y: usize) -> u8 {
+                self.pixels[y * self.width + x].red
+            }
+
+            /// The pixels a range of lengths takes up.
+            fn pixels_in(&self, lengths: Range<u16>) -> Range<usize> {
+                let pixel = |length: u16| (f32::from(length) * self.display) as usize;
+                pixel(lengths.start)..pixel(lengths.end)
+            }
+        }
+
+        #[derive(Debug, PartialEq)]
+        struct Gaps {
+            left: usize,
+            right: usize,
+            above: usize,
+            below: usize,
+        }
+
+        impl Gaps {
+            fn even(gap: usize) -> Self {
+                Self {
+                    left: gap,
+                    right: gap,
+                    above: gap,
+                    below: gap,
+                }
+            }
+        }
+
+        /// The clear pixels on each side of the circle inside `columns` and
+        /// `rows`, up to an edge in the color `edge`.
+        ///
+        /// A blended pixel belongs to the color it is nearer to: the renderer
+        /// smooths the top of a curve more than its sides.
+        fn gaps(
+            frame: &Frame,
+            columns: Range<u16>,
+            rows: Range<u16>,
+            [circle, clear, edge]: [u8; 3],
+        ) -> Gaps {
+            let columns = frame.pixels_in(columns);
+            let inside: Vec<(usize, usize)> = frame
+                .pixels_in(rows)
+                .flat_map(|y| columns.clone().map(move |x| (x, y)))
+                .filter(|&(x, y)| frame.at(x, y) == circle)
+                .collect();
+            let middle = |values: Vec<usize>| {
+                let ends = values.iter().min().zip(values.iter().max());
+                let (first, last) = ends.expect("the circle drew nothing");
+                usize::midpoint(*first, *last)
+            };
+            let x = middle(inside.iter().map(|p| p.0).collect());
+            let y = middle(inside.iter().map(|p| p.1).collect());
+
+            let is_clear = |c: &u8| c.abs_diff(clear) < edge.abs_diff(clear) / 2;
+            let run = |line: &mut dyn Iterator<Item = u8>| {
+                line.skip_while(|c| !is_clear(c))
+                    .take_while(is_clear)
+                    .count()
+            };
+            Gaps {
+                left: run(&mut (0..x).rev().map(|x| frame.at(x, y))),
+                right: run(&mut (x..frame.width).map(|x| frame.at(x, y))),
+                above: run(&mut (0..y).rev().map(|y| frame.at(x, y))),
+                below: run(&mut (y..frame.width).map(|y| frame.at(x, y))),
+            }
+        }
+
+        /// Draw all of them at every scale the window goes through, on displays
+        /// of several scales.
+        fn at_every_scale(check: impl Fn(&Frame, &str)) {
+            for display in [1.0, 1.25, 1.5, 1.75] {
+                let width = (SIZE * display) as u32;
+                let window = offscreen::window(width, width);
+                let ui = CirclesUnderTest::new().unwrap();
+                ui.show().unwrap();
+                window.dispatch_event(WindowEvent::ScaleFactorChanged {
+                    scale_factor: display,
+                });
+                window.set_size(PhysicalSize::new(width, width));
+                for step in 0..=25_u8 {
+                    let scale = 1.0 + f32::from(step) * 0.005;
+                    let text_scale = if step == 25 { scale } else { 1.0 };
+                    for left in [20.0, 20.5] {
+                        ui.global::<Theme>().set_scale(scale);
+                        ui.global::<Theme>().set_text_scale(text_scale);
+                        ui.set_left(left);
+                        // A new scale sets the switch's circle moving. Let it
+                        // arrive.
+                        offscreen::wait(1);
+                        let frame = Frame {
+                            pixels: offscreen::draw(&window),
+                            width: width as usize,
+                            display,
+                        };
+                        check(
+                            &frame,
+                            &format!("scale {scale}, left edge at {left}, display at {display}"),
+                        );
+                    }
+                }
+            }
+        }
+
+        const TEXT: u8 = 0xE1;
+        const TEXT_MUTED: u8 = 0xAF;
+        const ON_FILL: u8 = 0x15;
+        const BG: u8 = 0x15;
+        const RAISED: u8 = 0x20;
+        const LINE: u8 = 0x37;
+        const LINE_STRONG: u8 = 0x72;
+        const PANEL: u8 = 0x17;
+
+        #[test]
+        fn a_switch_leaves_the_same_gap_around_its_circle_on_and_off() {
+            at_every_scale(|frame, setup| {
+                let on = gaps(frame, 28..85, 10..50, [ON_FILL, TEXT_MUTED, PANEL]);
+                let off = gaps(frame, 28..85, 90..130, [TEXT_MUTED, RAISED, LINE_STRONG]);
+                assert_eq!([on.above, on.below], [on.right; 2], "on at {setup}");
+                assert_eq!([off.above, off.below], [off.left; 2], "off at {setup}");
+                // The border is no whole number of pixels on the other
+                // displays, so there the two can come out one apart.
+                let apart = usize::from(frame.display > 1.0);
+                assert!(
+                    on.right.abs_diff(off.left) <= apart,
+                    "{on:?} and {off:?} differ at {setup}"
+                );
+            });
+        }
+
+        #[test]
+        fn the_dot_of_the_selected_microphone_is_centered_in_its_ring() {
+            at_every_scale(|frame, setup| {
+                let dot = gaps(frame, 22..60, 262..310, [TEXT, LINE, TEXT]);
+                assert_eq!(dot, Gaps::even(dot.left), "at {setup}");
+            });
+        }
+
+        #[test]
+        fn the_slider_handle_is_centered_in_the_gap_around_it() {
+            at_every_scale(|frame, setup| {
+                let handle = gaps(frame, 100..240, 160..192, [TEXT, BG, LINE]);
+                assert_eq!(handle, Gaps::even(handle.left), "at {setup}");
+
+                // Beside the handle, the line is all there is.
+                let middle = |x: u16, color: u8| {
+                    let x = frame.pixels_in(x..x).start;
+                    let mut rows = frame
+                        .pixels_in(150..200)
+                        .filter(|&y| frame.at(x, y) == color);
+                    let first = rows.next().expect("nothing drawn");
+                    first + rows.next_back().unwrap_or(first)
+                };
+                assert_eq!(
+                    middle(170, TEXT),
+                    middle(300, LINE),
+                    "beside the line at {setup}"
+                );
+            });
         }
     }
 }
