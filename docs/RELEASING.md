@@ -49,7 +49,7 @@ The Flatpak manifest builds the tree it sits in and carries no version, and the 
 
 ## Cutting a release
 
-1. Author the metainfo `<release version="X.Y.Z" date="YYYY-MM-DD">` entry — before anything else; it ships inside the tarball. Validate: `appstreamcli validate assets/*.metainfo.xml`.
+1. Author the metainfo `<release version="X.Y.Z" date="YYYY-MM-DD">` entry — before anything else; it ships inside the tarball. If the window no longer looks like `assets/screenshot.png`, retake it, correct its alt text in README.md, commit both, and point the metainfo's screenshot `<image>` at that commit. Validate: `appstreamcli validate assets/*.metainfo.xml`.
 2. `./packaging/bump-version.sh X.Y.Z`
 3. Roll CHANGELOG.md: `[Unreleased]` → `[X.Y.Z] - date`, keep an empty `[Unreleased]` above, fix the compare links at the bottom (`/compare/vA...vB`). If `Cargo.lock` moved since the last release, check THIRD-PARTY.md against it (the recipe is at that file's foot) and regenerate `packaging/flatpak/cargo-sources.json` (`./packaging/flatpak/generate-sources.sh`).
 4. Gates: `nix flake check` and, from the dev shell, `cargo deny check` (needs network for the advisory DB). Any advisory hit is triaged before the release commit, never after.

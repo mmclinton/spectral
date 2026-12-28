@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- The source of spectral.png: resvg -w 512 -h 512 spectral.svg spectral.png -->
+  <defs>
+    <filter id="blur" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="2.4"/></filter>
+    <linearGradient id="alum" gradientUnits="userSpaceOnUse" x1="42" y1="0" x2="86" y2="0">
+      <stop offset="0" stop-color="#565656"/>
+      <stop offset=".28" stop-color="#c9c9c9"/>
+      <stop offset=".45" stop-color="#f6f6f6"/>
+      <stop offset=".63" stop-color="#bababa"/>
+      <stop offset="1" stop-color="#434343"/>
+    </linearGradient>
+    <linearGradient id="shade" gradientUnits="userSpaceOnUse" x1="42" y1="0" x2="86" y2="0">
+      <stop offset="0" stop-color="#0c0c0c" stop-opacity=".45"/>
+      <stop offset=".25" stop-color="#0c0c0c" stop-opacity="0"/>
+      <stop offset=".72" stop-color="#0c0c0c" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0c0c0c" stop-opacity=".55"/>
+    </linearGradient>
+    <pattern id="grille" width="7" height="7" patternUnits="userSpaceOnUse" x="42.5" y="9">
+      <circle cx="3.5" cy="3.9" r="2.1" fill="#ffffff" opacity=".6"/>
+      <circle cx="3.5" cy="3.5" r="2.1" fill="#171717"/>
+    </pattern>
+    <clipPath id="grilleClip"><rect x="42" y="8" width="44" height="42" rx="22"/><rect x="42" y="30" width="44" height="20"/></clipPath>
+    <linearGradient id="band" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4c5b2a"/>
+      <stop offset=".38" stop-color="#b4cb7e"/>
+      <stop offset=".6" stop-color="#90a959"/>
+      <stop offset="1" stop-color="#3d4a21"/>
+    </linearGradient>
+    <linearGradient id="graphite" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#161616"/>
+      <stop offset=".38" stop-color="#626262"/>
+      <stop offset=".62" stop-color="#3c3c3c"/>
+      <stop offset="1" stop-color="#121212"/>
+    </linearGradient>
+    <radialGradient id="graphiteTop" cx=".4" cy=".3" r=".85">
+      <stop offset="0" stop-color="#5c5c5c"/>
+      <stop offset="1" stop-color="#202020"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="58" fill="#1c1c1c"/>
+  <circle cx="64" cy="64" r="52" fill="none" stroke="#90a959" stroke-opacity=".55" stroke-width="1.2"/>
+  <g transform="translate(64 64) scale(.72) translate(-64 -64)">
+    <ellipse cx="64" cy="119" rx="30" ry="4.5" fill="#000" opacity=".4" filter="url(#blur)"/>
+    <ellipse cx="64" cy="113" rx="24" ry="6" fill="url(#graphite)"/>
+    <rect x="40" y="108" width="48" height="5" fill="url(#graphite)"/>
+    <ellipse cx="64" cy="108" rx="24" ry="6" fill="url(#graphiteTop)"/>
+    <ellipse cx="64" cy="108" rx="23.4" ry="5.5" fill="none" stroke="#a2a2a2" stroke-opacity=".5" stroke-width=".8"/>
+    <rect x="60" y="91" width="8" height="18" fill="url(#graphite)"/>
+    <path d="M28 44 V58 A36 36 0 0 0 100 58 V44" fill="none" stroke="#2c3518" stroke-width="9.5" stroke-linecap="round" transform="translate(0 1.2)"/>
+    <path d="M28 44 V58 A36 36 0 0 0 100 58 V44" fill="none" stroke="#90a959" stroke-width="7.5" stroke-linecap="round"/>
+    <path d="M28 44 V58 A36 36 0 0 0 100 58 V44" fill="none" stroke="#d3e0ae" stroke-width="2" stroke-linecap="round" opacity=".85" transform="translate(-1.2 -1.4)"/>
+    <rect x="42" y="8" width="44" height="70" rx="22" fill="url(#alum)"/>
+    <rect x="42" y="8" width="44" height="44" fill="url(#grille)" clip-path="url(#grilleClip)"/>
+    <rect x="42" y="8" width="44" height="70" rx="22" fill="url(#shade)"/>
+    <rect x="42" y="50" width="44" height="6" fill="url(#band)"/>
+    <rect x="42" y="56" width="44" height="1.2" fill="#0c0c0c" opacity=".4"/>
+    <rect x="50" y="15" width="5" height="58" rx="2.5" fill="#fff" opacity=".45"/>
+    <ellipse cx="57" cy="16" rx="7" ry="3" fill="#fff" opacity=".4"/>
+  </g>
+</svg>

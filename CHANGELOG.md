@@ -8,13 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - A "System Default Mic" switch, and `--system-default on|off` for `spectral enable`, decide whether the virtual mic becomes your system's default input. Turning it off gives the default back to the input you used before.
-- `spectral status` has a new line, `in use`, that says whether anything has the virtual mic open or it is idle.
+- `spectral status` and the diagnostic text have a new line, `in use`, that says whether anything has the virtual mic open.
 - The voice threshold can be typed as a number, next to the slider.
 - Each setting you change while the virtual mic is on now shows the value it had, until you apply it.
 - "Copy diagnostic text" at the bottom of Help copies what a bug report needs at any time. It used to be available only while an error was showing.
 
 ### Changed
 - The window has been redesigned. A large On, Off or Reconnecting at the top says how the virtual mic is doing, next to the microphone that feeds it, with one button to turn it on or off. The settings are in two columns below, the voice test and the list of changes at the bottom, and everything fits the smallest window without scrolling. In a larger window the text is slightly larger.
+- The icon has the colors of the new window: the blue is now green, and the grays no longer lean blue.
 - The interface is now set in Ioskeley Mono, a monospaced font, in place of Iosevka Aile. It is still built in, so every install looks the same, and takes less than half the space.
 - A virtual mic name that is too long, or has a character that is not allowed, now stays in the field as you typed it. The window marks what is wrong and waits for you to fix it before the name can be used. Before, the character appeared for a moment and was then taken back.
 - "Refresh" now shows that it worked, also when the list of microphones is still the same.
@@ -22,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Help view opens inside the window, is much shorter and says what each setting does for you, without the signal-processing figures. Those are in docs/ARCHITECTURE.md.
 - The whole window can be used from the keyboard: Tab now also reaches the links and the microphone list, where the arrow keys choose. The focus border shows only when you use the keyboard.
 - Enabling Spectral on a new install no longer takes over your system's default input: select the virtual mic in your application, or turn on "System Default Mic". If you already use Spectral, the switch starts on and nothing changes.
-- Spectral now goes idle when no application is using the virtual mic: it stops processing, uses no CPU for audio, and lets go of your input device until something opens the mic again. The virtual mic stays available throughout and the status still reads Active. With WirePlumber 0.5, a Bluetooth headset is no longer held in its lower-quality call mode for as long as Spectral is on; it switches when an application starts using the mic, which can take a moment.
+- Spectral now goes idle when no application is using the virtual mic: it stops processing, uses no CPU for audio, and lets go of your input device until something opens the mic again. The virtual mic stays on and available throughout. With WirePlumber 0.5, a Bluetooth headset is no longer held in its lower-quality call mode for as long as Spectral is on; it switches when an application starts using the mic, which can take a moment.
 
 ### Fixed
 - Refreshing the list while the microphone in use is unplugged no longer counts as an unsaved change that cannot be applied.

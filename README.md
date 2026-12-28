@@ -42,7 +42,7 @@ While the virtual mic is on, changed settings wait until you click "Apply". The 
 ## Screenshot
 
 <div align="center">
-  <img src="./assets/screenshot.png" width="820" alt="Spectral's main window: an app bar with the status, a full-width input threshold band, then two columns of cards holding the input device list, the virtual mic name, the voice-processing switches and the voice test, above a footer with Disable and Apply">
+  <img src="./assets/screenshot.png" width="820" alt="Spectral's main window: a large On at the top beside the microphone that feeds Spectral-Mic and a Turn off button, then the voice threshold slider, the list of microphones next to the virtual mic's name and three switches, a voice test with its original and filtered recordings, and an Apply button at the bottom">
 </div>
 
 ## How it works

@@ -87,6 +87,12 @@ pub fn build_diagnostics(
             ));
             lines.push(format!("  status: {}", describe_status(state.status)));
             lines.push(format!(
+                "  in use: {}",
+                state
+                    .in_use
+                    .map_or("unknown (predates use reporting)", yes_no)
+            ));
+            lines.push(format!(
                 "  capture detached: {}",
                 yes_no(state.capture_detached)
             ));
@@ -491,5 +497,17 @@ mod tests {
         };
         assert!(render(Some(&detached), &[]).contains("  capture detached: yes"));
         assert!(render(Some(&state()), &[]).contains("  capture detached: no"));
+    }
+
+    #[test]
+    fn use_of_the_mic_is_reported_and_unknown_from_an_older_daemon() {
+        for (in_use, line) in [
+            (Some(true), "  in use: yes\n"),
+            (Some(false), "  in use: no\n"),
+            (None, "  in use: unknown (predates use reporting)\n"),
+        ] {
+            let state = DaemonState { in_use, ..state() };
+            assert!(render(Some(&state), &[]).contains(line), "{in_use:?}");
+        }
     }
 }
