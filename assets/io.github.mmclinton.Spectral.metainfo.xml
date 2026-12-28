@@ -28,8 +28,8 @@
     </screenshot>
   </screenshots>
   <branding>
-    <color type="primary" scheme_preference="light">#9ed0ff</color>
-    <color type="primary" scheme_preference="dark">#1b3756</color>
+    <color type="primary" scheme_preference="light">#d3e0ae</color>
+    <color type="primary" scheme_preference="dark">#3d4a21</color>
   </branding>
   <categories>
     <category>AudioVideo</category>

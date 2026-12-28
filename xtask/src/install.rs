@@ -18,10 +18,12 @@ pub const APP_ID: &str = "io.github.mmclinton.Spectral";
 /// Files in `assets/` that are deliberately not installed. Only the test
 /// that every asset is accounted for reads it.
 #[cfg(test)]
-const NOT_INSTALLED: [&str; 1] = [
+const NOT_INSTALLED: [&str; 2] = [
     // Shown by the README from the repository and by the metainfo through a
     // URL; nothing installed reads it.
     "screenshot.png",
+    // The drawing spectral.png is rendered from.
+    "spectral.svg",
 ];
 
 /// The command line of `cargo xtask install`.
