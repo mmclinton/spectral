@@ -12,12 +12,17 @@ component Fraction inherits Rectangle {
 
     width: Math.max(upper.preferred-width, lower.preferred-width);
 
+    // One text, where a screen reader would find two loose numbers.
+    accessible-role: text;
+    accessible-label: "\{root.count} / \{root.limit}";
+
     upper := TextLine {
         x: 0px;
         y: bar.y - Theme.u(16);
         width: 100%;
         height: Theme.u(16);
         text: root.count;
+        accessible-role: none;
         font-size: Theme.font_small;
         color: root.ink;
         horizontal-alignment: center;
@@ -37,6 +42,7 @@ component Fraction inherits Rectangle {
         width: 100%;
         height: Theme.u(16);
         text: root.limit;
+        accessible-role: none;
         font-size: Theme.font_small;
         color: root.ink;
         horizontal-alignment: center;
