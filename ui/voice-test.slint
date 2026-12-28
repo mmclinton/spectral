@@ -267,7 +267,6 @@ export component VoiceTest inherits Rectangle {
         strong: true;
         fill: root.is_recording ? Theme.alert_fill : Theme.panel;
         label_color: Theme.text;
-        dot_color: root.is_recording ? Theme.text : Theme.alert;
         // Stop must stay reachable when the mic goes away mid-recording:
         // another client can turn it off, or its device can be unplugged.
         enabled: root.is_recording || (root.mic_enabled && !root.reconnecting);

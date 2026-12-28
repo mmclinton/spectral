@@ -2214,6 +2214,19 @@ mod tests {
             });
         }
 
+        #[test]
+        fn nothing_in_the_voice_test_is_red_unless_it_records() {
+            let (ui, window) = open();
+            ui.set_mic_enabled(true);
+            for is_recording in [false, true] {
+                ui.set_is_recording(is_recording);
+                let frame = draw_rgb(&window);
+                let is_red = |[red, green, _]: Rgb| red > green.saturating_add(0x20);
+                let shows = (607..695).any(|y| (0..920).any(|x| is_red(frame[y * 920 + x])));
+                assert_eq!(shows, is_recording);
+            }
+        }
+
         /// The stem is what comes from the mic, and each branch is a file.
         #[test]
         fn the_voice_test_tree_lights_up_where_there_is_sound_to_record_or_hear() {
