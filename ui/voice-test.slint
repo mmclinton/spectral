@@ -8,8 +8,6 @@ import { Theme } from "theme.slint";
 
 component FileRow inherits Rectangle {
     in property <string> name;
-    in property <string> about;
-    in property <bool> shows_about;
     in property <bool> enabled;
     in property <bool> playing;
     in property <string> play_label;
@@ -70,15 +68,6 @@ component FileRow inherits Rectangle {
         width: file_name.preferred-width;
         height: 1px;
         background: Theme.text;
-    }
-
-    if root.shows_about: TextLine {
-        x: parent.width - self.preferred-width - Theme.u(13);
-        y: 0px;
-        height: 100%;
-        text: root.playing ? "Playing" : root.about;
-        font-size: Theme.font_small;
-        color: root.playing ? Theme.text : Theme.text_muted;
     }
 
     pressable := Pressable {
@@ -180,7 +169,8 @@ export component VoiceTest inherits Rectangle {
     private property <bool> is_playing: root.is_playing_original || root.is_playing_filtered;
     private property <bool> can_play: root.has_recording && !root.is_recording;
     private property <length> files_x: root.compact ? Theme.u(406) : root.column_x;
-    private property <color> fork_rest: root.can_play && !root.is_playing ? Theme.text_muted : Theme.line_strong;
+    private property <color> fork_rest: root.can_play && !root.is_playing ? Theme.state_or(Theme.text_muted) : Theme.line_strong;
+    private property <color> fork_active: Theme.state_or(Theme.text);
 
     function stop_playback() {
         if (root.is_playing_original) {
@@ -277,7 +267,6 @@ export component VoiceTest inherits Rectangle {
         strong: true;
         fill: root.is_recording ? Theme.alert_fill : Theme.panel;
         label_color: Theme.text;
-        dot_color: root.is_recording ? Theme.text : Theme.alert;
         // Stop must stay reachable when the mic goes away mid-recording:
         // another client can turn it off, or its device can be unplugged.
         enabled: root.is_recording || (root.mic_enabled && !root.reconnecting);
@@ -300,9 +289,10 @@ export component VoiceTest inherits Rectangle {
         x: root.files_x - self.width;
         y: Theme.u(11);
         width: root.compact ? Theme.u(48) : Theme.u(54);
-        stem: root.is_recording ? Theme.alert : root.is_playing ? Theme.text : root.fork_rest;
-        upper: root.is_playing_original ? Theme.text : root.fork_rest;
-        lower: root.is_playing_filtered ? Theme.text : root.fork_rest;
+        // While recording, the same red as the Stop button it leaves from.
+        stem: root.is_recording ? Theme.alert_fill : root.is_playing ? root.fork_active : root.fork_rest;
+        upper: root.is_playing_original ? root.fork_active : root.fork_rest;
+        lower: root.is_playing_filtered ? root.fork_active : root.fork_rest;
     }
 
     FileRow {
@@ -310,8 +300,6 @@ export component VoiceTest inherits Rectangle {
         y: Theme.u(11);
         width: parent.width - Theme.u(28) - self.x;
         name: "original_output.wav";
-        about: "What your mic heard";
-        shows_about: !root.compact;
         enabled: root.can_play;
         playing: root.is_playing_original;
         play_label: "Play original recording";
@@ -326,8 +314,6 @@ export component VoiceTest inherits Rectangle {
         y: Theme.u(47);
         width: parent.width - Theme.u(28) - self.x;
         name: "filtered_output.wav";
-        about: "What other apps hear";
-        shows_about: !root.compact;
         enabled: root.can_play;
         playing: root.is_playing_filtered;
         play_label: "Play filtered recording";

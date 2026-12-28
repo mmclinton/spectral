@@ -1,7 +1,13 @@
 // Shared design tokens for the control panel. Widgets read colors and sizes
 // from here rather than repeating literals.
 
+// The mic is off in both `off` and `error`; `error` has a message showing.
+export enum MicState { off, on, reconnecting, error }
+
 export global Theme {
+    // Set by the window, so that everything that shows the state agrees.
+    in-out property <MicState> mic_state: MicState.off;
+
     // Grows the whole interface a little with the window. A transform cannot
     // do it, because the software renderer has none, so every length goes
     // through `u` instead. Borders, dividers and scrollbars stay in plain
@@ -32,15 +38,25 @@ export global Theme {
     // Below the contrast text needs: for the labels of disabled buttons only.
     out property <color> text_disabled: #727272;
 
-    // Color carries state and nothing else; the controls themselves are gray.
+    // Color carries state and nothing else. What the mic runs with takes the
+    // color of its state, and is gray in the `off` state.
     out property <color> on: #90A959;
     out property <color> changed: #F4BF75;
     out property <color> reconnecting: #FFA557;
     out property <color> alert: #B46958;
     out property <color> alert_fill: #984936;
-    out property <color> focus: #88AFA2;
-    // Labels and icons on a green, yellow or light fill.
+    out property <color> state: self.mic_state == MicState.on ? self.on
+        : self.mic_state == MicState.reconnecting ? self.reconnecting
+        : self.mic_state == MicState.error ? self.alert
+        : self.text;
+    // Labels, icons and switch circles on a light or colored fill. On
+    // `alert_fill` they are `text`.
     out property <color> on_fill: #151515;
+
+    // The color of the state, or `rest` in the `off` state.
+    pure public function state_or(rest: color) -> color {
+        return self.mic_state == MicState.off ? rest : self.state;
+    }
 
     // 12px is a floor, not a preference: the software renderer rasterizes
     // glyphs unhinted into a grayscale alpha map, which loses stem

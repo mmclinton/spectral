@@ -1823,9 +1823,10 @@ mod tests {
     mod main_window {
         use super::super::*;
         use super::{applied, device, offscreen};
-        use slint::platform::Key;
         use slint::platform::software_renderer::MinimalSoftwareWindow;
+        use slint::platform::{Key, WindowEvent};
         use std::cell::Cell;
+        use std::ops::Range;
 
         const DAEMON: &str = "Virtual mic stopped";
         const LOCAL: &str = "Failed to play";
@@ -2147,6 +2148,272 @@ mod tests {
             }
         }
 
+        type Rgb = [u8; 3];
+
+        const TEXT: Rgb = [0xE1, 0xE1, 0xE1];
+        const GREEN: Rgb = [0x90, 0xA9, 0x59];
+        const ORANGE: Rgb = [0xFF, 0xA5, 0x57];
+        const RED: Rgb = [0xB4, 0x69, 0x58];
+        /// The button that stops a recording.
+        const RECORDING: Rgb = [0x98, 0x49, 0x36];
+
+        fn draw_rgb(window: &Rc<MinimalSoftwareWindow>) -> Vec<Rgb> {
+            let pixels = offscreen::draw(window);
+            pixels.iter().map(|p| [p.red, p.green, p.blue]).collect()
+        }
+
+        /// Calls `check` for each state with the color of its large word, in a
+        /// window that shows everything that takes this color.
+        fn in_every_state(check: impl Fn(&MainWindow, &Rc<MinimalSoftwareWindow>, &str, Rgb)) {
+            for (state, color) in [
+                ("Off", TEXT),
+                ("On", GREEN),
+                ("Reconnecting", ORANGE),
+                ("Error", RED),
+            ] {
+                let (ui, window) = open();
+                ui.set_input_devices(device_list_model(&[device(10, "A")]));
+                ui.set_selected_input_index(0);
+                ui.set_rumble_filter(true);
+                ui.set_has_recording(true);
+                ui.set_mic_enabled(state == "On" || state == "Reconnecting");
+                ui.set_reconnecting(state == "Reconnecting");
+                if state == "Error" {
+                    show_error(&ui.as_weak(), DAEMON);
+                }
+                check(&ui, &window, state, color);
+            }
+        }
+
+        #[test]
+        fn the_settings_in_use_take_the_color_of_the_state_and_stay_gray_while_off() {
+            in_every_state(|_ui, window, state, color| {
+                let frame = draw_rgb(window);
+                for (part, columns, rows) in [
+                    ("threshold bar", 28..400, 170..190),
+                    ("microphone", 28..75, 290..335),
+                    ("switch", 475..530, 330..600),
+                    ("voice test tree", 418..468, 617..685),
+                    ("file names", 505..680, 617..685),
+                ] {
+                    // The error is in the place of the switches.
+                    let is_there = state != "Off"
+                        && part != "file names"
+                        && (state, part) != ("Error", "switch");
+                    for other in [GREEN, ORANGE, RED] {
+                        let shows = rows
+                            .clone()
+                            .any(|y| columns.clone().any(|x| frame[y * 920 + x] == other));
+                        assert_eq!(
+                            shows,
+                            is_there && other == color,
+                            "{part} in {other:02X?} while {state}"
+                        );
+                    }
+                }
+            });
+        }
+
+        #[test]
+        fn nothing_in_the_voice_test_is_red_unless_it_records() {
+            let (ui, window) = open();
+            ui.set_mic_enabled(true);
+            for is_recording in [false, true] {
+                ui.set_is_recording(is_recording);
+                let frame = draw_rgb(&window);
+                let is_red = |[red, green, _]: Rgb| red > green.saturating_add(0x20);
+                let shows = (607..695).any(|y| (0..920).any(|x| is_red(frame[y * 920 + x])));
+                assert_eq!(shows, is_recording);
+            }
+        }
+
+        #[test]
+        fn a_long_name_scrolls_and_stops_short_of_its_counter() {
+            const FIELD: Rgb = [0x20, 0x20, 0x20];
+
+            for (width, height, right_edge) in [(920, 760, 819), (720, 680, 619)] {
+                let (ui, window) = open();
+                window.set_size(slint::PhysicalSize::new(width, height));
+                offscreen::draw(&window);
+                offscreen::click(&window, right_edge as f32 - 100.0, NAME_FIELD.1);
+                for _ in 0..40 {
+                    offscreen::press(&window, 'x');
+                }
+                assert_eq!(ui.get_mic_name_text().len(), 52);
+
+                let frame = draw_rgb(&window);
+                let column = |x: usize| (288..322).map(move |y| y * width as usize + x);
+                let is_clear = |x: usize| column(x).all(|i| frame[i] == FIELD);
+                let counter = right_edge - 30..right_edge - 12;
+                assert!(counter.clone().any(|x| column(x).any(|i| frame[i] == RED)));
+                assert!(
+                    (counter.start - 8..counter.start).all(is_clear),
+                    "at {width}"
+                );
+                assert!((counter.start - 40..counter.start - 8).any(|x| !is_clear(x)));
+            }
+        }
+
+        /// Whether a window of this height shows the rules for the name, the
+        /// heading over the lower switches and the line under each switch.
+        fn descriptions(window: &Rc<MinimalSoftwareWindow>, height: u32) -> [bool; 5] {
+            const LINE: Rgb = [0x37, 0x37, 0x37];
+
+            window.set_size(slint::PhysicalSize::new(920, height));
+            let frame = draw_rgb(window);
+            let at = |x: usize, y: usize| frame[y * 920 + x];
+            let has_ink = |columns: Range<usize>, mut rows: Range<usize>| {
+                let is_ink = |[red, ..]: Rgb| red > 0x60;
+                rows.any(|y| columns.clone().any(|x| is_ink(at(x, y))))
+            };
+
+            // Between the name and the voice test, only the switches have
+            // borders.
+            let borders: Vec<usize> = (330..height as usize - 65 - 89 - 5)
+                .filter(|&y| at(800, y) == LINE)
+                .collect();
+            assert_eq!(borders.len(), 6, "three switches: {borders:?}");
+            let has_hint = |switch: usize| {
+                let center = usize::midpoint(borders[2 * switch], borders[2 * switch + 1]);
+                has_ink(537..700, center + 9..center + 19)
+            };
+            [
+                has_ink(715..892, 250..270),
+                // Left of the text in the switches, only the heading is white.
+                (borders[0]..borders[5]).any(|y| (471..530).any(|x| at(x, y) == TEXT)),
+                has_hint(0),
+                has_hint(1),
+                has_hint(2),
+            ]
+        }
+
+        #[test]
+        fn a_short_window_drops_every_description_at_the_same_height() {
+            let (ui, window) = open();
+            ui.set_mic_name_text("Desk".into());
+            let shown: Vec<[bool; 5]> = (680..=760)
+                .step_by(5)
+                .map(|height| descriptions(&window, height))
+                .collect();
+            assert!(
+                shown.iter().all(|s| *s == [true; 5] || *s == [false; 5]),
+                "{shown:?}"
+            );
+            assert_eq!(shown[0], [false; 5], "the smallest window");
+            assert_eq!(shown[shown.len() - 1], [true; 5], "the launch size");
+        }
+
+        #[test]
+        fn a_short_window_still_says_what_is_wrong_with_the_name() {
+            let (ui, window) = open();
+            for (name, rules) in [("Desk", false), ("a!", true), ("", true)] {
+                ui.set_mic_name_text(name.into());
+                assert_eq!(descriptions(&window, 680)[0], rules, "{name:?}");
+            }
+        }
+
+        /// The stem is what comes from the mic, and each branch is a file.
+        #[test]
+        fn the_voice_test_tree_lights_up_where_there_is_sound_to_record_or_hear() {
+            let (ui, window) = open();
+            ui.set_mic_enabled(true);
+            for (doing, lit) in [
+                ("nothing yet", [false, false, false]),
+                ("recording", [false, false, false]),
+                ("recorded", [true, true, true]),
+                ("playing original", [true, true, false]),
+                ("playing filtered", [true, false, true]),
+            ] {
+                ui.set_is_recording(doing == "recording");
+                ui.set_has_recording(!matches!(doing, "nothing yet" | "recording"));
+                ui.set_is_playing_original(doing == "playing original");
+                ui.set_is_playing_filtered(doing == "playing filtered");
+                let frame = draw_rgb(&window);
+                let shows = |x: usize, color: Rgb| (617..685).any(|y| frame[y * 920 + x] == color);
+                let branch = |mut rows: Range<usize>| rows.any(|y| frame[y * 920 + 460] == GREEN);
+                let parts = [shows(430, GREEN), branch(617..649), branch(653..685)];
+                assert_eq!(parts, lit, "{doing}");
+                assert_eq!(shows(430, RECORDING), doing == "recording", "{doing}");
+            }
+        }
+
+        #[test]
+        fn the_focus_border_takes_the_color_of_the_state() {
+            in_every_state(|_ui, window, state, color| {
+                offscreen::draw(window);
+                // Help is the first stop.
+                offscreen::press(window, Key::Tab);
+                assert_eq!(draw_rgb(window)[13 * 920 + 876], color, "{state}");
+            });
+        }
+
+        /// Its handle is as light as the border is while the mic is off.
+        #[test]
+        fn the_slider_shows_its_focus_in_every_state() {
+            in_every_state(|ui, window, state, _color| {
+                // Leaves the slider as the second stop in every state.
+                ui.set_is_recording(true);
+                ui.set_selected_input_index(-1);
+                let slider = || draw_rgb(window)[155 * 920..200 * 920].to_vec();
+                offscreen::draw(window);
+                offscreen::press(window, Key::Tab);
+                let before = slider();
+                offscreen::press(window, Key::Tab);
+                assert!(slider() != before, "{state}");
+            });
+        }
+
+        #[test]
+        fn a_click_beside_the_threshold_number_puts_the_cursor_after_it() {
+            for x in [835.0, 878.0] {
+                let (ui, window) = open();
+                window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+                offscreen::draw(&window);
+                offscreen::click(&window, x, 146.0);
+                let frame = draw_rgb(&window);
+                // Taller than any digit.
+                let is_cursor = |&x: &usize| (138..155).all(|y| frame[y * 920 + x] == TEXT);
+                let cursor = (832..888).find(is_cursor);
+                assert!(cursor.is_some_and(|x| x > 865), "{cursor:?} from {x}");
+
+                offscreen::press(&window, Key::Backspace);
+                assert_eq!(ui.get_slider_value(), 5, "from {x}");
+            }
+        }
+
+        #[test]
+        fn a_double_click_anywhere_in_the_threshold_field_selects_the_number() {
+            for x in [835.0, 860.0, 878.0] {
+                let (ui, window) = open();
+                offscreen::draw(&window);
+                offscreen::click(&window, x, 146.0);
+                offscreen::click(&window, x, 146.0);
+                offscreen::press(&window, '7');
+                assert_eq!(ui.get_slider_value(), 7, "from {x}");
+            }
+        }
+
+        #[test]
+        fn leading_zeros_stay_inside_the_threshold_field() {
+            let (ui, window) = open();
+            offscreen::draw(&window);
+            offscreen::click(&window, 878.0, 146.0);
+            let beside = || {
+                let frame = draw_rgb(&window);
+                let rows = (127..165).map(|y| y * 920);
+                // Up to and including the border of the field.
+                rows.flat_map(|row| frame[row + 780..row + 830].to_vec())
+                    .collect::<Vec<Rgb>>()
+            };
+            let before = beside();
+            offscreen::press(&window, Key::Home);
+            for _ in 0..12 {
+                offscreen::press(&window, '0');
+            }
+            assert!(beside() == before);
+            assert_eq!(ui.get_slider_value(), 50);
+        }
+
         /// Apply and Reset turn themselves off when they work.
         #[test]
         fn a_button_that_turned_itself_off_gives_up_its_focus_border() {
@@ -2168,7 +2435,7 @@ mod tests {
                 (695..760).any(|y| {
                     (700..920).any(|x| {
                         let pixel = frame[y * 920 + x];
-                        [pixel.red, pixel.green, pixel.blue] == [0x88, 0xAF, 0xA2]
+                        [pixel.red, pixel.green, pixel.blue] == GREEN
                     })
                 })
             };

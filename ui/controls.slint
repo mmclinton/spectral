@@ -14,7 +14,7 @@ export component TextLine inherits Text {
 
 export component FocusBorder inherits Rectangle {
     border-width: 2px;
-    border-color: Theme.focus;
+    border-color: Theme.state;
 }
 
 // The clicks, keys and focus of anything that acts as a button. Fills the
@@ -93,7 +93,6 @@ export component AppButton inherits Rectangle {
     in property <length> font_size: Theme.font_body;
     in property <int> font_weight: 600;
     in property <bool> has_dot: false;
-    in property <color> dot_color: Theme.alert;
     // The room for a label in `font_body`, whose letters are all 7.8 wide.
     // Not measured, or the button would jump when the text changes size.
     out property <length> label_width: Theme.u(Math.round(root.text.character-count * 7.8));
@@ -130,7 +129,7 @@ export component AppButton inherits Rectangle {
         width: Theme.u(10);
         height: Theme.u(10);
         border-radius: self.width / 2;
-        background: root.enabled ? root.dot_color : Theme.text_disabled;
+        background: label.color;
     }
 
     // The renderer puts text on whole pixels, and the exact center of a 14px
@@ -176,7 +175,7 @@ component SwitchTrack inherits Rectangle {
     border-radius: self.height / 2;
     border-width: root.checked ? 0px : 1px;
     border-color: Theme.line_strong;
-    background: root.checked ? Theme.text_muted : Theme.raised;
+    background: root.checked ? Theme.state_or(Theme.text_muted) : Theme.raised;
 
     // Leaves the same clear gap around the circle with and without a border,
     // because a wider one makes the circle look smaller. At a fractional
@@ -195,9 +194,11 @@ component SwitchTrack inherits Rectangle {
 }
 
 // A switch with its label and a plain-language hint. The whole row toggles.
+// A screen reader gets the hint even where the row does not show it.
 export component SwitchRow inherits Rectangle {
     in property <string> label;
     in property <string> hint;
+    in property <bool> shows_hint: true;
     // The applied value, when the switch no longer shows it.
     in property <string> was;
     in-out property <bool> checked;
@@ -205,7 +206,7 @@ export component SwitchRow inherits Rectangle {
     callback toggled(bool);
 
     private property <length> text_x: Theme.u(66) + 1px;
-    private property <length> text_y: (self.height - Theme.u(42)) / 2;
+    private property <length> text_y: (self.height - (root.shows_hint ? Theme.u(42) : Theme.u(22))) / 2;
 
     function toggle() {
         root.checked = !root.checked;
@@ -251,7 +252,7 @@ export component SwitchRow inherits Rectangle {
         color: Theme.changed;
     }
 
-    TextLine {
+    if root.shows_hint: TextLine {
         x: root.text_x;
         y: root.text_y + Theme.u(22);
         height: Theme.u(20);
@@ -358,7 +359,7 @@ export component AppSlider {
                 width: root.travel * root.fraction + root.ring / 2;
                 height: parent.height;
                 border-radius: parent.border-radius;
-                background: Theme.text_muted;
+                background: Theme.state_or(Theme.text_muted);
             }
         }
 
@@ -369,6 +370,10 @@ export component AppSlider {
             height: root.ring;
             border-radius: self.width / 2;
             background: Theme.bg;
+            // Clear of the handle, which is as light as the border while the
+            // mic is off.
+            border-width: focus_scope.has-focus && root.by_keyboard ? 2px : 0px;
+            border-color: Theme.state;
 
             Rectangle {
                 x: Math.round(Theme.u(4) / 1phx) * 1phx;
@@ -377,8 +382,6 @@ export component AppSlider {
                 height: parent.height - 2 * self.y;
                 border-radius: self.width / 2;
                 background: Theme.text;
-                border-width: focus_scope.has-focus && root.by_keyboard ? 2px : 0px;
-                border-color: Theme.focus;
             }
         }
 
@@ -402,8 +405,11 @@ export component AppSlider {
 // the slider. Emptying the field on the way to a new number does not count
 // as one, although deleting "50" passes through "5": while the field is
 // empty, the value is the one from before.
+//
+// The unit keeps its place, and the number grows away from it.
 export component NumberField inherits Rectangle {
     in property <string> label;
+    in property <string> unit;
     in property <int> maximum: 100;
     in-out property <int> value;
 
@@ -430,7 +436,7 @@ export component NumberField inherits Rectangle {
     forward-focus: input;
     border-radius: Theme.u(6);
     border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.focus : Theme.line;
+    border-color: input.has-focus ? Theme.state : Theme.line;
     background: Theme.raised;
 
     init => {
@@ -442,47 +448,82 @@ export component NumberField inherits Rectangle {
         }
     }
 
-    input := TextInput {
-        x: Theme.u(4);
-        y: 0px;
-        width: parent.width - Theme.u(8);
+    // Around the number, which does not fill the field.
+    TouchArea {
+        width: 100%;
         height: 100%;
+        mouse-cursor: text;
+        clicked => {
+            input.focus();
+            input.set-selection-offsets(input.text.character-count, input.text.character-count);
+        }
+        double-clicked => {
+            input.select-all();
+        }
+    }
+
+    unit_label := TextLine {
+        x: parent.width - self.preferred-width - Theme.u(9);
+        y: 0px;
+        height: 100%;
+        text: root.unit;
         font-size: Theme.font_number;
         font-weight: 600;
-        color: Theme.text;
-        selection-background-color: Theme.text_muted;
-        selection-foreground-color: Theme.on_fill;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        // Accepts digits only.
-        input-type: number;
+        color: Theme.text_muted;
+    }
 
-        accessible-role: spinbox;
-        accessible-label: root.label;
-        accessible-value: "\{root.value}";
-        accessible-value-minimum: 0;
-        accessible-value-maximum: root.maximum;
+    // Leading zeros can make the text longer than the field.
+    Rectangle {
+        x: 2px;
+        y: 0px;
+        width: unit_label.x + input.text-cursor-width - self.x;
+        height: 100%;
+        clip: true;
 
-        edited => {
-            if (self.text == "") {
-                // Right away: a click elsewhere uses the value before this
-                // field hears that it lost the focus.
-                root.set_value(root.value_before);
-                return;
+        input := TextInput {
+            // Aligned to the right by its position. `horizontal-alignment`
+            // would leave no room for the cursor after the last digit, and
+            // cut it off.
+            x: parent.width - self.width;
+            y: 0px;
+            width: self.preferred-width + self.text-cursor-width;
+            height: 100%;
+            font-size: Theme.font_number;
+            font-weight: 600;
+            color: Theme.text;
+            selection-background-color: Theme.text_muted;
+            selection-foreground-color: Theme.on_fill;
+            vertical-alignment: center;
+            // Accepts digits only.
+            input-type: number;
+
+            accessible-role: spinbox;
+            accessible-label: root.label;
+            accessible-value: "\{root.value}";
+            accessible-value-minimum: 0;
+            accessible-value-maximum: root.maximum;
+
+            edited => {
+                if (self.text == "") {
+                    // Right away: a click elsewhere uses the value before this
+                    // field hears that it lost the focus.
+                    root.set_value(root.value_before);
+                    return;
+                }
+                if (self.text.to-float() > root.maximum) {
+                    self.text = root.maximum;
+                }
+                root.set_value(self.text.to-float());
             }
-            if (self.text.to-float() > root.maximum) {
-                self.text = root.maximum;
-            }
-            root.set_value(self.text.to-float());
-        }
-        accepted => {
-            root.finish();
-        }
-        changed has-focus => {
-            if (self.has-focus) {
-                root.value_before = root.value;
-            } else {
+            accepted => {
                 root.finish();
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    root.value_before = root.value;
+                } else {
+                    root.finish();
+                }
             }
         }
     }

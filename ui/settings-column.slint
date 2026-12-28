@@ -4,6 +4,52 @@
 import { AppButton, SwitchRow, TextLine } from "controls.slint";
 import { Theme } from "theme.slint";
 
+// A count and its limit, stacked like a fraction because the room beside the
+// name is short.
+component Fraction inherits Rectangle {
+    in property <int> count;
+    in property <int> limit;
+    in property <color> ink;
+
+    width: Math.max(upper.preferred-width, lower.preferred-width);
+
+    // One text, where a screen reader would find two loose numbers.
+    accessible-role: text;
+    accessible-label: "\{root.count} / \{root.limit}";
+
+    upper := TextLine {
+        x: 0px;
+        y: bar.y - Theme.u(16);
+        width: 100%;
+        height: Theme.u(16);
+        text: root.count;
+        accessible-role: none;
+        font-size: Theme.font_small;
+        color: root.ink;
+        horizontal-alignment: center;
+    }
+
+    bar := Rectangle {
+        x: 0px;
+        y: Math.round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 100%;
+        height: 1px;
+        background: root.ink;
+    }
+
+    lower := TextLine {
+        x: 0px;
+        y: bar.y + bar.height;
+        width: 100%;
+        height: Theme.u(16);
+        text: root.limit;
+        accessible-role: none;
+        font-size: Theme.font_small;
+        color: root.ink;
+        horizontal-alignment: center;
+    }
+}
+
 export component SettingsColumn inherits Rectangle {
     in property <string> default_mic_name;
     in property <int> mic_name_max;
@@ -32,19 +78,21 @@ export component SettingsColumn inherits Rectangle {
     // `roomy` is the height that holds everything at full size. Below it the
     // "Voice Processing" heading goes, which leaves the rows at full size
     // except near the minimum, where the missing height comes out of them.
+    // All that only describes a setting goes at the same moment: the help has
+    // it too, and a small window is easier to read without.
     // Height to spare widens the gaps around the first row, up to a point.
     private property <length> roomy: Theme.u(356);
-    private property <bool> has_heading: self.height > root.roomy - 1px;
-    private property <length> spare: root.has_heading
+    private property <bool> is_roomy: self.height > root.roomy - 1px;
+    private property <length> spare: root.is_roomy
         ? self.height - root.roomy
         : self.height - Theme.u(100 + 12 + 2 * 8 + 16) - 3 * root.row_height;
     private property <length> group_gap: Math.clamp(root.spare, 0px, Theme.u(24)) / 2;
-    private property <length> row_height: root.has_heading
+    private property <length> row_height: root.is_roomy
         ? Theme.u(58)
         : Math.min(Theme.u(58), (self.height - Theme.u(100 + 12 + 2 * 8 + 16)) / 3);
     private property <length> default_y: Theme.u(112) + root.group_gap;
     private property <length> heading_y: root.default_y + root.row_height + Theme.u(16) + root.group_gap;
-    private property <length> rumble_y: root.has_heading
+    private property <length> rumble_y: root.is_roomy
         ? root.heading_y + Theme.u(30)
         : root.default_y + root.row_height + Theme.u(8) + root.group_gap;
     private property <bool> name_is_wrong: root.name_too_long || root.name_has_bad_characters;
@@ -53,7 +101,7 @@ export component SettingsColumn inherits Rectangle {
         x: 0px;
         y: Theme.u(23);
         height: Theme.u(20);
-        text: "Virtual Mic Name";
+        text: "Virtual Mic";
         font-size: Theme.font_label;
         font-weight: 600;
     }
@@ -63,7 +111,7 @@ export component SettingsColumn inherits Rectangle {
         visible: root.was_mic_name != "" && !root.name_has_bad_characters;
         x: title.preferred-width + Theme.u(8);
         y: Theme.u(23);
-        width: Math.min(self.preferred-width, count.x - Theme.u(12) - self.x);
+        width: Math.min(self.preferred-width, parent.width - self.x);
         height: Theme.u(20);
         text: "Was " + root.was_mic_name;
         font-size: Theme.font_small;
@@ -72,25 +120,19 @@ export component SettingsColumn inherits Rectangle {
     }
 
     // Gives way to the title and the marker when they leave no room for it.
+    // In a short window it shows only to say what is wrong with the name. The
+    // count does that for one that is too long.
     TextLine {
         private property <length> taken: (was.visible ? was.x + was.width : title.preferred-width) + Theme.u(14);
 
-        visible: self.x >= self.taken;
-        x: count.x - self.preferred-width - Theme.u(14);
+        visible: self.x >= self.taken
+            && (root.is_roomy || root.name_has_bad_characters || root.mic_name_text == "");
+        x: parent.width - self.preferred-width;
         y: Theme.u(23);
         height: Theme.u(20);
         text: root.mic_name_text == "" ? "Enter a name." : "Letters, digits, - and _";
         font-size: Theme.font_small;
         color: root.name_has_bad_characters ? Theme.alert : Theme.text_muted;
-    }
-
-    count := TextLine {
-        x: parent.width - self.preferred-width;
-        y: Theme.u(23);
-        height: Theme.u(20);
-        text: "\{root.mic_name_text.character-count} / \{root.mic_name_max}";
-        font-size: Theme.font_small;
-        color: root.name_too_long ? Theme.alert : Theme.text_muted;
     }
 
     Rectangle {
@@ -101,16 +143,25 @@ export component SettingsColumn inherits Rectangle {
         border-radius: Theme.u(6);
         border-width: root.name_is_wrong || mic_name.has-focus ? 2px : 1px;
         border-color: root.name_is_wrong ? Theme.alert
-            : mic_name.has-focus ? Theme.focus
+            : mic_name.has-focus ? Theme.state
             : Theme.line;
         background: Theme.raised;
 
-        // The clip cuts a scrolled name off at the text padding, not at the
-        // border.
+        count := Fraction {
+            x: parent.width - self.width - Theme.u(12) - 1px;
+            y: 0px;
+            height: 100%;
+            count: root.mic_name_text.character-count;
+            limit: root.mic_name_max;
+            ink: root.name_too_long ? Theme.alert : Theme.text_muted;
+        }
+
+        // The clip cuts a scrolled name off at the text padding, and before
+        // it reaches the count.
         Rectangle {
             x: Theme.u(12) + 1px;
             y: 2px;
-            width: parent.width - 2 * self.x;
+            width: count.x - Theme.u(12) - self.x;
             height: parent.height - 4px;
             clip: true;
 
@@ -127,6 +178,8 @@ export component SettingsColumn inherits Rectangle {
                 vertical-alignment: center;
 
                 accessible-role: text-input;
+                // Not the title above, which is for the whole column: a screen
+                // reader meets the field on its own.
                 accessible-label: "Virtual Mic Name";
                 accessible-description: "Letters, digits, - and _, up to \{root.mic_name_max}";
                 accessible-value: self.text;
@@ -154,7 +207,7 @@ export component SettingsColumn inherits Rectangle {
             }
         }
 
-        // The padding belongs to the field too.
+        // The padding and the count belong to the field too.
         TouchArea {
             width: 100%;
             height: 100%;
@@ -188,6 +241,7 @@ export component SettingsColumn inherits Rectangle {
         height: root.row_height;
         label: "System Default Mic";
         hint: "For apps set to Default.";
+        shows_hint: root.is_roomy;
         was: root.was_system_default;
         checked <=> root.system_default;
         toggled(checked) => {
@@ -195,7 +249,7 @@ export component SettingsColumn inherits Rectangle {
         }
     }
 
-    if root.has_heading: TextLine {
+    if root.is_roomy: TextLine {
         x: 0px;
         y: root.heading_y;
         height: Theme.u(22);
@@ -211,6 +265,7 @@ export component SettingsColumn inherits Rectangle {
         height: root.row_height;
         label: "Rumble Filter";
         hint: "Cuts desk thumps and low hum.";
+        shows_hint: root.is_roomy;
         was: root.was_rumble_filter;
         checked <=> root.rumble_filter;
         toggled(checked) => {
@@ -225,6 +280,7 @@ export component SettingsColumn inherits Rectangle {
         height: root.row_height;
         label: "Auto Level";
         hint: "Keeps your voice steady.";
+        shows_hint: root.is_roomy;
         was: root.was_auto_level;
         checked <=> root.auto_level;
         toggled(checked) => {

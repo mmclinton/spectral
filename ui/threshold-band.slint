@@ -1,6 +1,6 @@
-// Full-width band for the app's main tuning control. It looks the same in
-// every state: the threshold is editable before the mic comes up, so dimming
-// it would mislabel a live control as inert.
+// Full-width band for the app's main tuning control. The threshold is
+// editable before the mic comes up, so nothing here is dimmed while it is
+// off: that would mislabel a live control as inert.
 
 import { AppSlider, NumberField, TextLine } from "controls.slint";
 import { Theme } from "theme.slint";
@@ -30,7 +30,7 @@ export component ThresholdBand inherits Rectangle {
     }
 
     TextLine {
-        x: title.x + title.preferred-width + Theme.u(14);
+        x: title.x + title.preferred-width + Theme.u(10);
         y: Theme.u(23);
         height: Theme.u(20);
         text: "How sure Spectral must be that it hears a voice.";
@@ -55,7 +55,7 @@ export component ThresholdBand inherits Rectangle {
         x: number.x - self.preferred-width - Theme.u(8);
         y: Theme.u(23);
         height: Theme.u(20);
-        text: "Was " + root.was;
+        text: "Was " + root.was + "%";
         font-size: Theme.font_small;
         color: Theme.changed;
     }
@@ -66,6 +66,7 @@ export component ThresholdBand inherits Rectangle {
         width: Theme.u(64);
         height: Theme.u(38);
         label: "Voice Threshold";
+        unit: "%";
         value <=> root.value;
         changed(value) => {
             root.threshold_changed(value);
