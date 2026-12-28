@@ -2254,6 +2254,57 @@ mod tests {
             }
         }
 
+        /// The rules for the name, the heading over the lower switches and the
+        /// line under each switch, as they show in a window of this height.
+        fn descriptions(window: &Rc<MinimalSoftwareWindow>, height: u32) -> [bool; 3] {
+            const LINE: Rgb = [0x37, 0x37, 0x37];
+
+            window.set_size(slint::PhysicalSize::new(920, height));
+            let frame = draw_rgb(window);
+            let at = |x: usize, y: usize| frame[y * 920 + x];
+            let has_ink = |columns: Range<usize>, mut rows: Range<usize>| {
+                let is_ink = |[red, ..]: Rgb| red > 0x60;
+                rows.any(|y| columns.clone().any(|x| is_ink(at(x, y))))
+            };
+
+            // The borders of Auto Level, the last thing above the voice test.
+            let below = height as usize - 65 - 89 - 5;
+            let bottom = (0..below).rev().find(|&y| at(700, y) == LINE).unwrap();
+            let top = (0..bottom).rev().find(|&y| at(700, y) == LINE).unwrap();
+            let center = usize::midpoint(top, bottom);
+            [
+                has_ink(715..892, 250..270),
+                // Left of the text in the switches, only the heading is white.
+                (340..top).any(|y| (471..530).any(|x| at(x, y) == TEXT)),
+                has_ink(537..700, center + 9..center + 19),
+            ]
+        }
+
+        #[test]
+        fn a_short_window_drops_every_description_at_the_same_height() {
+            let (ui, window) = open();
+            ui.set_mic_name_text("Desk".into());
+            let shown: Vec<[bool; 3]> = (680..=760)
+                .step_by(5)
+                .map(|height| descriptions(&window, height))
+                .collect();
+            assert!(
+                shown.iter().all(|s| *s == [true; 3] || *s == [false; 3]),
+                "{shown:?}"
+            );
+            assert_eq!(shown[0], [false; 3], "the smallest window");
+            assert_eq!(shown[shown.len() - 1], [true; 3], "the launch size");
+        }
+
+        #[test]
+        fn a_short_window_still_says_what_is_wrong_with_the_name() {
+            let (ui, window) = open();
+            for (name, rules) in [("Desk", false), ("a!", true), ("", true)] {
+                ui.set_mic_name_text(name.into());
+                assert_eq!(descriptions(&window, 680)[0], rules, "{name:?}");
+            }
+        }
+
         /// The stem is what comes from the mic, and each branch is a file.
         #[test]
         fn the_voice_test_tree_lights_up_where_there_is_sound_to_record_or_hear() {

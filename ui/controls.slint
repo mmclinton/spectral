@@ -194,9 +194,11 @@ component SwitchTrack inherits Rectangle {
 }
 
 // A switch with its label and a plain-language hint. The whole row toggles.
+// A screen reader gets the hint also where there is no room to show it.
 export component SwitchRow inherits Rectangle {
     in property <string> label;
     in property <string> hint;
+    in property <bool> shows_hint: true;
     // The applied value, when the switch no longer shows it.
     in property <string> was;
     in-out property <bool> checked;
@@ -204,7 +206,7 @@ export component SwitchRow inherits Rectangle {
     callback toggled(bool);
 
     private property <length> text_x: Theme.u(66) + 1px;
-    private property <length> text_y: (self.height - Theme.u(42)) / 2;
+    private property <length> text_y: (self.height - (root.shows_hint ? Theme.u(42) : Theme.u(22))) / 2;
 
     function toggle() {
         root.checked = !root.checked;
@@ -250,7 +252,7 @@ export component SwitchRow inherits Rectangle {
         color: Theme.changed;
     }
 
-    TextLine {
+    if root.shows_hint: TextLine {
         x: root.text_x;
         y: root.text_y + Theme.u(22);
         height: Theme.u(20);
