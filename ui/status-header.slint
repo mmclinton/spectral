@@ -21,7 +21,6 @@ export component StatusHeader inherits Rectangle {
     in property <bool> compact;
     in property <bool> mic_enabled;
     in property <bool> reconnecting;
-    in property <bool> has_error;
     in property <bool> is_recording;
     // Empty when no microphone is selected.
     in property <string> input_name;
@@ -75,9 +74,7 @@ export component StatusHeader inherits Rectangle {
         text: !root.mic_enabled ? "Off" : root.reconnecting ? "Reconnecting" : "On";
         font-size: root.reconnecting ? Theme.font_state_long : Theme.font_state;
         font-weight: 600;
-        color: !root.mic_enabled ? (root.has_error ? Theme.alert : Theme.text)
-            : root.reconnecting ? Theme.reconnecting
-            : Theme.on;
+        color: Theme.state;
     }
 
     PathDot {

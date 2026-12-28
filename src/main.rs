@@ -1826,6 +1826,7 @@ mod tests {
         use slint::platform::Key;
         use slint::platform::software_renderer::MinimalSoftwareWindow;
         use std::cell::Cell;
+        use std::ops::Range;
 
         const DAEMON: &str = "Virtual mic stopped";
         const LOCAL: &str = "Failed to play";
@@ -2147,6 +2148,123 @@ mod tests {
             }
         }
 
+        type Rgb = [u8; 3];
+
+        const TEXT: Rgb = [0xE1, 0xE1, 0xE1];
+        const GREEN: Rgb = [0x90, 0xA9, 0x59];
+        const ORANGE: Rgb = [0xFF, 0xA5, 0x57];
+        const RED: Rgb = [0xB4, 0x69, 0x58];
+        /// The button that stops a recording.
+        const RECORDING: Rgb = [0x98, 0x49, 0x36];
+
+        fn draw_rgb(window: &Rc<MinimalSoftwareWindow>) -> Vec<Rgb> {
+            let pixels = offscreen::draw(window);
+            pixels.iter().map(|p| [p.red, p.green, p.blue]).collect()
+        }
+
+        /// Calls `check` for each state with the color of its large word, and
+        /// with everything on screen that takes this color.
+        fn in_every_state(check: impl Fn(&MainWindow, &Rc<MinimalSoftwareWindow>, &str, Rgb)) {
+            for (state, color) in [
+                ("Off", TEXT),
+                ("On", GREEN),
+                ("Reconnecting", ORANGE),
+                ("Error", RED),
+            ] {
+                let (ui, window) = open();
+                ui.set_input_devices(device_list_model(&[device(10, "A")]));
+                ui.set_selected_input_index(0);
+                ui.set_rumble_filter(true);
+                ui.set_has_recording(true);
+                ui.set_mic_enabled(state == "On" || state == "Reconnecting");
+                ui.set_reconnecting(state == "Reconnecting");
+                if state == "Error" {
+                    show_error(&ui.as_weak(), DAEMON);
+                }
+                check(&ui, &window, state, color);
+            }
+        }
+
+        #[test]
+        fn the_settings_in_use_take_the_color_of_the_state_and_stay_gray_while_off() {
+            in_every_state(|_ui, window, state, color| {
+                let frame = draw_rgb(window);
+                for (part, columns, rows) in [
+                    ("threshold bar", 28..400, 170..190),
+                    ("microphone", 28..75, 290..335),
+                    ("switch", 475..530, 330..600),
+                    ("voice test tree", 418..468, 617..685),
+                    ("file names", 505..680, 617..685),
+                ] {
+                    // The error is in the place of the switches.
+                    let is_there = state != "Off"
+                        && part != "file names"
+                        && (state, part) != ("Error", "switch");
+                    for other in [GREEN, ORANGE, RED] {
+                        let shows = rows
+                            .clone()
+                            .any(|y| columns.clone().any(|x| frame[y * 920 + x] == other));
+                        assert_eq!(
+                            shows,
+                            is_there && other == color,
+                            "{part} in {other:02X?} while {state}"
+                        );
+                    }
+                }
+            });
+        }
+
+        /// The stem is what comes from the mic, and each branch is a file.
+        #[test]
+        fn the_voice_test_tree_lights_up_where_there_is_sound_to_record_or_hear() {
+            let (ui, window) = open();
+            ui.set_mic_enabled(true);
+            for (doing, lit) in [
+                ("nothing yet", [false, false, false]),
+                ("recording", [false, false, false]),
+                ("recorded", [true, true, true]),
+                ("playing original", [true, true, false]),
+                ("playing filtered", [true, false, true]),
+            ] {
+                ui.set_is_recording(doing == "recording");
+                ui.set_has_recording(!matches!(doing, "nothing yet" | "recording"));
+                ui.set_is_playing_original(doing == "playing original");
+                ui.set_is_playing_filtered(doing == "playing filtered");
+                let frame = draw_rgb(&window);
+                let shows = |x: usize, color: Rgb| (617..685).any(|y| frame[y * 920 + x] == color);
+                let branch = |mut rows: Range<usize>| rows.any(|y| frame[y * 920 + 460] == GREEN);
+                let parts = [shows(430, GREEN), branch(617..649), branch(653..685)];
+                assert_eq!(parts, lit, "{doing}");
+                assert_eq!(shows(430, RECORDING), doing == "recording", "{doing}");
+            }
+        }
+
+        #[test]
+        fn the_focus_border_takes_the_color_of_the_state() {
+            in_every_state(|_ui, window, state, color| {
+                offscreen::draw(window);
+                // Help is the first stop.
+                offscreen::press(window, Key::Tab);
+                assert_eq!(draw_rgb(window)[13 * 920 + 876], color, "{state}");
+            });
+        }
+
+        /// Its handle is as light as the border is while the mic is off.
+        #[test]
+        fn the_slider_shows_its_focus_in_every_state() {
+            in_every_state(|ui, window, state, _color| {
+                // Leaves the slider as the second stop in every state.
+                ui.set_is_recording(true);
+                ui.set_selected_input_index(-1);
+                let slider = || draw_rgb(window)[155 * 920..200 * 920].to_vec();
+                offscreen::draw(window);
+                offscreen::press(window, Key::Tab);
+                let before = slider();
+                offscreen::press(window, Key::Tab);
+                assert!(slider() != before, "{state}");
+            });
+        }
+
         /// Apply and Reset turn themselves off when they work.
         #[test]
         fn a_button_that_turned_itself_off_gives_up_its_focus_border() {
@@ -2168,7 +2286,7 @@ mod tests {
                 (695..760).any(|y| {
                     (700..920).any(|x| {
                         let pixel = frame[y * 920 + x];
-                        [pixel.red, pixel.green, pixel.blue] == [0x88, 0xAF, 0xA2]
+                        [pixel.red, pixel.green, pixel.blue] == GREEN
                     })
                 })
             };

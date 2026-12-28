@@ -14,7 +14,7 @@ export component TextLine inherits Text {
 
 export component FocusBorder inherits Rectangle {
     border-width: 2px;
-    border-color: Theme.focus;
+    border-color: Theme.state;
 }
 
 // The clicks, keys and focus of anything that acts as a button. Fills the
@@ -176,7 +176,7 @@ component SwitchTrack inherits Rectangle {
     border-radius: self.height / 2;
     border-width: root.checked ? 0px : 1px;
     border-color: Theme.line_strong;
-    background: root.checked ? Theme.text_muted : Theme.raised;
+    background: root.checked ? Theme.state_or(Theme.text_muted) : Theme.raised;
 
     // Leaves the same clear gap around the circle with and without a border,
     // because a wider one makes the circle look smaller. At a fractional
@@ -358,7 +358,7 @@ export component AppSlider {
                 width: root.travel * root.fraction + root.ring / 2;
                 height: parent.height;
                 border-radius: parent.border-radius;
-                background: Theme.text_muted;
+                background: Theme.state_or(Theme.text_muted);
             }
         }
 
@@ -369,6 +369,10 @@ export component AppSlider {
             height: root.ring;
             border-radius: self.width / 2;
             background: Theme.bg;
+            // Clear of the handle, which is as light as the border while the
+            // mic is off.
+            border-width: focus_scope.has-focus && root.by_keyboard ? 2px : 0px;
+            border-color: Theme.state;
 
             Rectangle {
                 x: Math.round(Theme.u(4) / 1phx) * 1phx;
@@ -377,8 +381,6 @@ export component AppSlider {
                 height: parent.height - 2 * self.y;
                 border-radius: self.width / 2;
                 background: Theme.text;
-                border-width: focus_scope.has-focus && root.by_keyboard ? 2px : 0px;
-                border-color: Theme.focus;
             }
         }
 
@@ -430,7 +432,7 @@ export component NumberField inherits Rectangle {
     forward-focus: input;
     border-radius: Theme.u(6);
     border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.focus : Theme.line;
+    border-color: input.has-focus ? Theme.state : Theme.line;
     background: Theme.raised;
 
     init => {

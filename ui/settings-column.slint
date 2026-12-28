@@ -101,7 +101,7 @@ export component SettingsColumn inherits Rectangle {
         border-radius: Theme.u(6);
         border-width: root.name_is_wrong || mic_name.has-focus ? 2px : 1px;
         border-color: root.name_is_wrong ? Theme.alert
-            : mic_name.has-focus ? Theme.focus
+            : mic_name.has-focus ? Theme.state
             : Theme.line;
         background: Theme.raised;
 

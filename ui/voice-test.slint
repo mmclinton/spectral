@@ -180,7 +180,8 @@ export component VoiceTest inherits Rectangle {
     private property <bool> is_playing: root.is_playing_original || root.is_playing_filtered;
     private property <bool> can_play: root.has_recording && !root.is_recording;
     private property <length> files_x: root.compact ? Theme.u(406) : root.column_x;
-    private property <color> fork_rest: root.can_play && !root.is_playing ? Theme.text_muted : Theme.line_strong;
+    private property <color> fork_rest: root.can_play && !root.is_playing ? Theme.state_or(Theme.text_muted) : Theme.line_strong;
+    private property <color> fork_active: Theme.state_or(Theme.text);
 
     function stop_playback() {
         if (root.is_playing_original) {
@@ -300,9 +301,10 @@ export component VoiceTest inherits Rectangle {
         x: root.files_x - self.width;
         y: Theme.u(11);
         width: root.compact ? Theme.u(48) : Theme.u(54);
-        stem: root.is_recording ? Theme.alert : root.is_playing ? Theme.text : root.fork_rest;
-        upper: root.is_playing_original ? Theme.text : root.fork_rest;
-        lower: root.is_playing_filtered ? Theme.text : root.fork_rest;
+        // One line with the button it leaves from.
+        stem: root.is_recording ? Theme.alert_fill : root.is_playing ? root.fork_active : root.fork_rest;
+        upper: root.is_playing_original ? root.fork_active : root.fork_rest;
+        lower: root.is_playing_filtered ? root.fork_active : root.fork_rest;
     }
 
     FileRow {

@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { MicState, Theme } from "theme.slint";
 import { StatusHeader } from "status-header.slint";
 import { ThresholdBand } from "threshold-band.slint";
 import { SourcePanel, InputDevice } from "source-panel.slint";
@@ -139,6 +139,7 @@ export component MainWindow inherits Window {
     }
     init => {
         root.apply_scale();
+        Theme.mic_state = root.mic_state;
     }
     function apply_scale() {
         Theme.scale = root.wanted_scale;
@@ -152,6 +153,14 @@ export component MainWindow inherits Window {
             root.close_help();
             root.diagnostics_requested();
         }
+    }
+
+    // An error while the mic is on leaves it on, and the panel shows it.
+    property <MicState> mic_state: root.mic_enabled
+        ? (root.reconnecting ? MicState.reconnecting : MicState.on)
+        : (root.shown_error != "" ? MicState.error : MicState.off);
+    changed mic_state => {
+        Theme.mic_state = root.mic_state;
     }
 
     property <[string]> pending_changes: root.mic_enabled ? root.unsaved_changes : [];
@@ -182,7 +191,6 @@ export component MainWindow inherits Window {
         compact: root.compact;
         mic_enabled: root.mic_enabled;
         reconnecting: root.reconnecting;
-        has_error: root.shown_error != "";
         is_recording: root.is_recording;
         input_name: root.mic_enabled ? root.live_input_name
             : root.has_selection ? root.input_devices[root.selected_input_index].name
