@@ -23,7 +23,7 @@
   <launchable type="desktop-id">io.github.mmclinton.Spectral.desktop</launchable>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/mmclinton/spectral/8a30418181681d01cc2abbef4482e58617f78a89/assets/screenshot.png</image>
+      <image>https://raw.githubusercontent.com/mmclinton/spectral/2a15149c84b6539b47236212a8dfa7a1f3705404/assets/screenshot.png</image>
       <caption>The main window with the virtual microphone on and an input device selected</caption>
     </screenshot>
   </screenshots>
