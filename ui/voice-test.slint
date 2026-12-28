@@ -8,8 +8,6 @@ import { Theme } from "theme.slint";
 
 component FileRow inherits Rectangle {
     in property <string> name;
-    in property <string> about;
-    in property <bool> shows_about;
     in property <bool> enabled;
     in property <bool> playing;
     in property <string> play_label;
@@ -70,15 +68,6 @@ component FileRow inherits Rectangle {
         width: file_name.preferred-width;
         height: 1px;
         background: Theme.text;
-    }
-
-    if root.shows_about: TextLine {
-        x: parent.width - self.preferred-width - Theme.u(13);
-        y: 0px;
-        height: 100%;
-        text: root.playing ? "Playing" : root.about;
-        font-size: Theme.font_small;
-        color: root.playing ? Theme.text : Theme.text_muted;
     }
 
     pressable := Pressable {
@@ -312,8 +301,6 @@ export component VoiceTest inherits Rectangle {
         y: Theme.u(11);
         width: parent.width - Theme.u(28) - self.x;
         name: "original_output.wav";
-        about: "What your mic heard";
-        shows_about: !root.compact;
         enabled: root.can_play;
         playing: root.is_playing_original;
         play_label: "Play original recording";
@@ -328,8 +315,6 @@ export component VoiceTest inherits Rectangle {
         y: Theme.u(47);
         width: parent.width - Theme.u(28) - self.x;
         name: "filtered_output.wav";
-        about: "What other apps hear";
-        shows_about: !root.compact;
         enabled: root.can_play;
         playing: root.is_playing_filtered;
         play_label: "Play filtered recording";
